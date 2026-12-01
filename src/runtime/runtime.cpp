@@ -1098,6 +1098,7 @@ void frame() {
             if (g_ram[a] != prev[a] && c[a] < 65535) c[a]++;
     }
     memcpy(prev.data(), g_ram, RAM_SIZE);
+    if (g_frame % 600 == 0) write_bytes();   // (a headless run ends in ExitProcess: no atexit)
     bool trig = false;
     if (t >= 0) {
         static int hold_left = -1;
