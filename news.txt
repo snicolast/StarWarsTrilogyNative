@@ -11,6 +11,9 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[30] 2026-12-02
+- New GUN OUTPUTS option (OPTIONS > CONTROLS) for light guns: recoil on every laser shot, the hits and the shield, sent to Hook Of The Reaper or QMamehook for GUN4IR, OpenFIRE and Sinden guns (MAME network outputs, game swtrilgy). Off by default
+
 [29] 2026-11-28
 - New TELEMETRY option (OPTIONS > EXPERIENCE > EXPERIMENTAL) for motion rigs and haptics: the craft's motion in the flights, the shield, the score and every hit, in the OGS-TS format (Open Game Standards), thanks to Brian Gilbert. Not tested on a real rig yet
 
