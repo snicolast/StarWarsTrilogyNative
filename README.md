@@ -112,6 +112,8 @@ exclusive fullscreen at the **Resolution** you pick). Everything else is in **Op
 
 - **Mouse / light gun**: the sight goes where you point (Sinden, Gun4IR and other guns seen as a
   mouse work as is). OPTIONS > CONTROLS can make the mouse move the flight lever instead.
+- **Gun outputs** (OPTIONS > CONTROLS > GUN OUTPUTS) sends the recoil, the hits and the shield to Hook Of The Reaper or
+  QMamehook (MAME network outputs on port 8000, game `swtrilgy`), for a GUN4IR's, an OpenFIRE's or a Sinden's recoil and rumble.
 - **Flight sticks** (T.Flight HOTAS, Extreme 3D...) are the cabinet's lever: buttons 1 fire,
   2 second trigger, 3 EVENT, 4 coin, 5 start. Plug the stick in its PC mode.
 - **Invert in duels** (OPTIONS > CONTROLS) turns the aim round in the lightsaber duels only.

@@ -45,6 +45,9 @@ struct Options {
     bool sun = true;                 // --no-sun: no sun in the procedural sky
     bool explosions = true;          // --explosions arcade|enhanced: Star Wars Trilogy's new fireballs, sparks and debris (Yavin)
     bool telemetry = false;          // OGS-TS telemetry for motion rigs and haptics (settings.ini telemetry = 1; telemetry.h)
+    bool gun_outputs = false;        // menu option GUN OUTPUTS: the light guns' recoil and the rest on TCP 8000 (gun_outputs.h)
+    int outputs_port = 0;            // --outputs-port N: that server on port N whatever the menu says (0: as the menu says)
+    std::string outputs_log;         // --outputs-log FILE: its changes written there (tests)
     // Sound
     float volume = 5.0f;             // --volume: output gain
     float music = 5.0f;              // --music: the music board's gain

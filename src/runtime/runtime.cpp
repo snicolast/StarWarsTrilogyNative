@@ -37,6 +37,7 @@
 #include "env_switches.h"
 #include "game_flow.h"
 #include "telemetry.h"
+#include "gun_outputs.h"
 
 extern Options g_opt;   // app.cpp: command line and menu settings
 
@@ -396,6 +397,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {   // MIDI byte to the sound board
         g_irq_state &= ~0x40;
+        gun_outputs_midi(v);   // the laser's sound: a shot (GUN OUTPUTS)
         g_sound.midi_write(v);
     }
     if (a == 0xF0080004) {
@@ -672,6 +674,8 @@ void report() {
 }
 
 }  // namespace
+
+uint8_t io_written(uint32_t a) { return *dev_ptr(a); }
 
 bool load_rom(const std::string& name, std::vector<uint8_t>& out, bool required) {
     std::string path = g_data_dir + "/" + name;
@@ -1028,6 +1032,8 @@ void set_unseen(bool unseen) {
     g_sound.set_muted(unseen);
 }
 
+
+
 void rt_event(Ctx& c) {
     if (c.cycles >= g_next_sample) {
         g_samples[c.pc_hint]++;
@@ -1066,6 +1072,7 @@ void rt_event(Ctx& c) {
             g_in_attract = in_attract();
             stats_frame();
             telemetry_frame(g_opt.telemetry);
+            gun_outputs_frame();   // the light guns' recoil (GUN OUTPUTS)
             video_snapshot();
             bool boot_done = g_arcade_entry ? arcade_entry_frame() : (g_frame % 4 == 0 && boot_logo_up()) || g_frame > 3000;
             if (g_boot_skip && boot_done) {
