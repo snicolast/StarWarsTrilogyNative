@@ -83,9 +83,10 @@ void gun_outputs_frame() {
 // The sound commands are MIDI messages of three bytes (status, two data bytes;
 // a data byte with no status before it keeps the last one). The player's
 // laser cannons are "A0 23 xx" (xx 00 / 01: the pairs of cannons), sent two
-// frames after the trigger, once a shot (issue #155, found by playing Yavin
-// with the trigger tapped every half a second: one for each shot the game
-// fired, none at other times)
+// frames after the trigger, once a shot, and every 11 frames while it is held
+// (issue #155: a stage played with the trigger tapped and held, one for each
+// shot the game fired and none at other times; the mission select's trigger
+// sends none)
 void gun_outputs_midi(uint8_t v) {
     static uint8_t status = 0, data[2];
     static int n = 0;

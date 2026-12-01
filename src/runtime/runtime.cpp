@@ -39,8 +39,6 @@
 #include "telemetry.h"
 #include "gun_outputs.h"
 
-namespace probe { void midi_byte(uint8_t v); }   // SWT_SHOT_PROBE (below)
-
 extern Options g_opt;   // app.cpp: command line and menu settings
 
 Ctx g_ctx;
@@ -399,7 +397,6 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {   // MIDI byte to the sound board
         g_irq_state &= ~0x40;
-        probe::midi_byte(v);
         gun_outputs_midi(v);   // the laser's sound: a shot (GUN OUTPUTS)
         g_sound.midi_write(v);
     }
@@ -1036,107 +1033,6 @@ void set_unseen(bool unseen) {
 }
 
 
-// ---- SWT_SHOT_PROBE (temporary test aid, issue #155): finds the game's "shot fired" signal.
-// Once a stage plays (top state 0x2210E8 odd, 3..13: not the mission select) it taps the
-// trigger on its own every TAP_EVERY frames, then holds it once. Logs every frame's MIDI
-// bytes in out/probe/frames.csv, dumps the RAM before taps in out/probe/ram_K.bin, and counts
-// for every RAM byte how often it changed in the frames just after a tap and in the others
-// (out/probe/bytes.csv: the bytes that change after taps and seldom otherwise)
-namespace probe {
-bool on() { static const bool v = swt_env_on("SWT_SHOT_PROBE"); return v; }
-std::string midi;   // this frame's MIDI bytes, hex
-FILE* log = nullptr;
-uint64_t stage_from = 0;
-int dumps = 0, taps_done = 0, after_frames = 0, other_frames = 0;
-std::vector<uint8_t> prev;
-std::vector<uint16_t> c_after, c_other;
-constexpr int SETTLE = 300, TAP_EVERY = 30, TAP_LEN = 3, TAPS = 60, HOLD_AT = 50, HOLD_LEN = 120;
-constexpr int DUMPS = 0;   // (no RAM dumps now)
-bool in_stage() {
-    const uint32_t st = rd32(0x2210E8);
-    return swt_playing() && (st & 1) && st >= 3 && st <= 13;
-}
-void dump(int k) {
-    char path[64];
-    snprintf(path, sizeof path, "out/probe/ram_%02d.bin", k);
-    if (FILE* f = fopen(path, "wb")) { fwrite(g_ram, 1, RAM_SIZE, f); fclose(f); }
-}
-void write_bytes() {
-    FILE* f = fopen("out/probe/bytes.csv", "w");
-    if (!f) return;
-    fprintf(f, "addr;after;other;after_frames %d;other_frames %d;taps %d\n", after_frames, other_frames, taps_done);
-    for (uint32_t a = 0; a < RAM_SIZE; a++)
-        if (c_after[a] >= 8 && c_other[a] * 4 < c_after[a] * 3 + 8)
-            fprintf(f, "%06X;%u;%u\n", a, c_after[a], c_other[a]);
-    fclose(f);
-}
-void frame() {
-    if (!on()) return;
-    if (!log) {
-        CreateDirectoryA("out", nullptr);
-        CreateDirectoryA("out/probe", nullptr);
-        log = fopen("out/probe/frames.csv", "w");
-        if (!log) return;
-        fprintf(log, "frame;stage;t;trigger;shield;state;midi\n");
-        prev.assign(g_ram, g_ram + RAM_SIZE);
-        c_after.assign(RAM_SIZE, 0);
-        c_other.assign(RAM_SIZE, 0);
-        atexit(write_bytes);
-    }
-    const bool stage = in_stage();
-    if (!stage) stage_from = 0;
-    else if (!stage_from) stage_from = g_frame;
-    int t = stage ? int(g_frame - stage_from) - SETTLE : -1;
-    // The RAM's changes since the last frame, by kind of frame (the last frame's t)
-    static int last_t = -1;
-    if (last_t >= 0) {
-        const int phase = last_t % TAP_EVERY;
-        const bool after = phase >= 1 && phase <= TAP_LEN + 3;   // the game reads the press a frame late
-        std::vector<uint16_t>& c = after ? c_after : c_other;
-        (after ? after_frames : other_frames)++;
-        for (uint32_t a = 0; a < RAM_SIZE; a++)
-            if (g_ram[a] != prev[a] && c[a] < 65535) c[a]++;
-    }
-    memcpy(prev.data(), g_ram, RAM_SIZE);
-    if (g_frame % 600 == 0) write_bytes();   // (a headless run ends in ExitProcess: no atexit)
-    bool trig = false;
-    if (t >= 0) {
-        static int hold_left = -1;
-        if (taps_done == HOLD_AT && hold_left < 0 && t % TAP_EVERY == 0) {
-            if (dumps < DUMPS) dump(dumps++);
-            hold_left = HOLD_LEN;
-        }
-        if (hold_left > 0) {
-            trig = true;
-            if (--hold_left == 0) {
-                taps_done++;   // the hold done: taps again
-                if (dumps < DUMPS) dump(dumps++);
-            }
-            last_t = -1;
-        } else if (taps_done < TAPS || hold_left == 0) {
-            if (t % TAP_EVERY == 0) {
-                if (taps_done < 16 && dumps < DUMPS) dump(dumps++);
-                if (taps_done != HOLD_AT) taps_done++;
-            }
-            trig = t % TAP_EVERY < TAP_LEN;
-            last_t = t;
-        }
-        g_inputs.p[0].trigger = trig;
-    } else {
-        last_t = -1;
-    }
-    fprintf(log, "%llu;%d;%d;%d;%d;%u;%s\n", (unsigned long long)g_frame, stage, t, trig, int(int16_t(rd16(0x221544 + 0x56))),
-            rd32(0x2210E8), midi.c_str());
-    fflush(log);
-    midi.clear();
-}
-void midi_byte(uint8_t v) {
-    if (!on()) return;
-    char b[4];
-    snprintf(b, sizeof b, "%02X ", v);
-    midi += b;
-}
-}  // namespace probe
 
 void rt_event(Ctx& c) {
     if (c.cycles >= g_next_sample) {
@@ -1172,7 +1068,6 @@ void rt_event(Ctx& c) {
                 fflush(stdout);
             }
             g_auto.apply(g_frame);
-            probe::frame();
             attract_guard_frame();   // before the frame's picture is taken
             g_in_attract = in_attract();
             stats_frame();
