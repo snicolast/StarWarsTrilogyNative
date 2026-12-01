@@ -1050,8 +1050,8 @@ uint64_t stage_from = 0;
 int dumps = 0, taps_done = 0, after_frames = 0, other_frames = 0;
 std::vector<uint8_t> prev;
 std::vector<uint16_t> c_after, c_other;
-constexpr int SETTLE = 300, TAP_EVERY = 30, TAP_LEN = 3, TAPS = 60, HOLD_AT = 30, HOLD_LEN = 120;
-constexpr int DUMPS = 20;
+constexpr int SETTLE = 300, TAP_EVERY = 30, TAP_LEN = 3, TAPS = 60, HOLD_AT = 50, HOLD_LEN = 120;
+constexpr int DUMPS = 0;   // (no RAM dumps now)
 bool in_stage() {
     const uint32_t st = rd32(0x2210E8);
     return swt_playing() && (st & 1) && st >= 3 && st <= 13;
