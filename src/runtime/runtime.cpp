@@ -422,8 +422,6 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0x88000003) r3d_flush();
 }
 
-uint8_t io_written(uint32_t a) { return *dev_ptr(a); }
-
 void texture_port_word(uint32_t w) {
     static uint32_t words[2];
     static int count = 0;
@@ -679,6 +677,8 @@ void report() {
 }
 
 }  // namespace
+
+uint8_t io_written(uint32_t a) { return *dev_ptr(a); }
 
 bool load_rom(const std::string& name, std::vector<uint8_t>& out, bool required) {
     std::string path = g_data_dir + "/" + name;
