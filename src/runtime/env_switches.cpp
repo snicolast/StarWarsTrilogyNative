@@ -33,6 +33,8 @@ const EnvSwitch kSwitches[] = {
     {"SWT_NOMUSIC", nullptr, "no music board (DSB2)"},
     {"SWT_DISPLAY_DRYRUN", nullptr, "a display mode change is only tested, the screen stays as it is"},
 
+    {"SWT_SHOT_PROBE", nullptr, "issue #155 test: presses the trigger in a game, logs MIDI per frame and dumps RAM in out/probe"},
+
     // Logs
     {"SWT_INIT_LOG", nullptr, "times each step of the renderer's start (a driver that takes long over the shaders, or hangs)"},
     {"SWT_GPUTIME", "LW_GPUTIME", "prints the GPU time of each pass every few seconds"},

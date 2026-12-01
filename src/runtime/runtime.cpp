@@ -38,6 +38,8 @@
 #include "game_flow.h"
 #include "telemetry.h"
 
+namespace probe { void midi_byte(uint8_t v); }   // SWT_SHOT_PROBE (below)
+
 extern Options g_opt;   // app.cpp: command line and menu settings
 
 Ctx g_ctx;
@@ -396,6 +398,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {   // MIDI byte to the sound board
         g_irq_state &= ~0x40;
+        probe::midi_byte(v);
         g_sound.midi_write(v);
     }
     if (a == 0xF0080004) {
@@ -1028,6 +1031,63 @@ void set_unseen(bool unseen) {
     g_sound.set_muted(unseen);
 }
 
+
+// ---- SWT_SHOT_PROBE (temporary test aid, issue #155): finds the game's "shot fired" signal.
+// While a game is played it presses the trigger on its own (taps, then a long hold), logs
+// every frame's MIDI bytes to the sound board in out/probe/frames.csv and dumps the RAM
+// before each tap in out/probe/ram_K.bin
+namespace probe {
+bool on() { static const bool v = swt_env_on("SWT_SHOT_PROBE"); return v; }
+std::string midi;   // this frame's MIDI bytes, hex
+FILE* log = nullptr;
+uint64_t play_from = 0;
+int dumps = 0;
+constexpr int SETTLE = 240, TAP_EVERY = 40, TAP_LEN = 4, TAPS = 16, HOLD_LEN = 180;
+void dump(int k) {
+    char path[64];
+    snprintf(path, sizeof path, "out/probe/ram_%02d.bin", k);
+    if (FILE* f = fopen(path, "wb")) { fwrite(g_ram, 1, RAM_SIZE, f); fclose(f); }
+}
+void frame() {
+    if (!on()) return;
+    if (!log) {
+        CreateDirectoryA("out", nullptr);
+        CreateDirectoryA("out/probe", nullptr);
+        log = fopen("out/probe/frames.csv", "w");
+        if (!log) return;
+        fprintf(log, "frame;playing;t;trigger;shield;midi\n");
+    }
+    const bool playing = swt_playing();
+    if (!playing) play_from = 0;
+    else if (!play_from) play_from = g_frame;
+    int t = playing ? int(g_frame - play_from) - SETTLE : -1;
+    bool trig = false;
+    if (t >= 0) {
+        int k = t / TAP_EVERY;
+        if (k < TAPS) {
+            trig = t % TAP_EVERY < TAP_LEN;
+            if (t % TAP_EVERY == 0 && dumps == k) dump(dumps++);
+        } else {
+            int h = t - TAPS * TAP_EVERY;
+            if (h == 0 && dumps == TAPS) dump(dumps++);
+            trig = h >= 20 && h < 20 + HOLD_LEN;
+            if (h == 20 + HOLD_LEN + 40 && dumps == TAPS + 1) dump(dumps++);
+        }
+        g_inputs.p[0].trigger = trig;
+    }
+    fprintf(log, "%llu;%d;%d;%d;%d;%s\n", (unsigned long long)g_frame, playing, t, trig, int(int16_t(rd16(0x221544 + 0x56))),
+            midi.c_str());
+    fflush(log);
+    midi.clear();
+}
+void midi_byte(uint8_t v) {
+    if (!on()) return;
+    char b[4];
+    snprintf(b, sizeof b, "%02X ", v);
+    midi += b;
+}
+}  // namespace probe
+
 void rt_event(Ctx& c) {
     if (c.cycles >= g_next_sample) {
         g_samples[c.pc_hint]++;
@@ -1062,6 +1122,7 @@ void rt_event(Ctx& c) {
                 fflush(stdout);
             }
             g_auto.apply(g_frame);
+            probe::frame();
             attract_guard_frame();   // before the frame's picture is taken
             g_in_attract = in_attract();
             stats_frame();
