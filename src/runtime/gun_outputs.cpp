@@ -1,0 +1,85 @@
+// GUN OUTPUTS in this game (gun_outputs.h): game_outputs.h's outputs from the game
+#include "gun_outputs.h"
+
+#include <cstdint>
+#include <mutex>
+
+#include "game_flow.h"   // g_frame
+#include "game_outputs.h"
+#include "ppc_rt.h"
+#include "runtime.h"     // io_written
+#include "stats.h"       // swt_playing
+
+namespace {
+
+// The player's block (stats.cpp): its shield (signed 16 bits)
+constexpr uint32_t P_SHIELD = 0x221544 + 0x56;
+// The top state (game_flow.cpp): odd from 3 to 13 while a stage plays, 0-2 and
+// over 13 the mission select and the game over
+constexpr uint32_t TOP_STATE = 0x2210E8;
+// The output port of the cabinet's I/O board (as the inputs, 0xF0040000 +
+// register): what the game last wrote to it
+constexpr uint32_t OUTPUT_PORT = 0xF0040014;
+constexpr uint8_t LAMP_START = 0x04;   // START's lamp (as The Lost World's player 1)
+
+std::mutex g_mutex;
+gun_outputs::Live g_live;
+int g_shots = 0;   // the player's shots so far (only goes up), from the sound commands (gun_outputs_midi)
+
+// The player at this frame (one player: player 2 stays 0)
+gun_outputs::Game read_game() {
+    gun_outputs::Game g;
+    const uint32_t state = rd32(TOP_STATE);
+    const bool playing = swt_playing() && (state & 1) && state >= 3 && state <= 13;   // not the mission select
+    g.status[0] = playing ? 1 : 0;
+    const int shield = int16_t(rd16(P_SHIELD));
+    g.lives[0] = shield > 0 ? shield : 0;
+    g.shots[0] = g_shots;
+    g.lamp[0] = (io_written(OUTPUT_PORT) & LAMP_START) != 0;
+    return g;
+}
+
+}  // namespace
+
+bool gun_outputs_open(int port, std::string& error) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_live.server.is_open() || g_live.server.open(port, GUN_OUTPUTS_GAME, error);
+}
+
+void gun_outputs_close() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_live.server.close();
+}
+
+int gun_outputs_clients() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_live.server.is_open() ? g_live.server.clients() : -1;
+}
+
+bool gun_outputs_log(const char* path) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_live.log) fclose(g_live.log);
+    g_live.log = fopen(path, "w");
+    return g_live.log != nullptr;
+}
+
+void gun_outputs_held() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_live.server.is_open()) g_live.quiet();
+}
+
+void gun_outputs_end() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_live.close();
+}
+
+void gun_outputs_frame() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_live.server.is_open() && !g_live.log) return;
+    g_live.frame(read_game(), g_frame);
+    if (g_live.log) fflush(g_live.log);
+}
+
+void gun_outputs_midi(uint8_t v) {
+    (void)v;   // TODO(#155): the laser's sound command, once the probe has found it
+}

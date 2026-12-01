@@ -187,7 +187,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"}, {OPT_POINTER, CONTROLS_TAB},
     {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB},
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
-    {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB},
+    {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB}, {OPT_GUN_OUTPUTS, CONTROLS_TAB},
     {OPT_DUEL_INVERT, CONTROLS_TAB, L"DUELS"},
 };
 
@@ -421,6 +421,10 @@ std::vector<Frontend::Item> Frontend::items() const {
                  L"The gamepad rumbles when you fire and when you are hit"},
                 {OPT_TRIGGERS, L"TRIGGER RUMBLE", settings.trigger_rumble ? std::to_wstring(settings.trigger_rumble) + L"%" : std::wstring(L"OFF"),
                  L"Xbox One / Series pads: the trigger kicks when you fire, the other when you reload (a share of VIBRATION)"},
+                {OPT_GUN_OUTPUTS, L"GUN OUTPUTS", on_off(settings.gun_outputs),
+                 !outputs_note.empty() ? outputs_note
+                 : settings.gun_outputs ? L"Recoil, hits and shield for Hook Of The Reaper or QMamehook (MAME network outputs, port 8000)"
+                                        : L"Turn on for light gun recoil and rumble (GUN4IR, OpenFIRE, Sinden...) through Hook Of The Reaper or QMamehook"},
                 {OPT_ASSIST, L"AIM ASSIST", BLOOM_LEVELS[settings.aim_assist],
                  L"With a gamepad the sight slows down over the enemy ships and follows them a little"},
                 {OPT_TELEMETRY, L"TELEMETRY", on_off(settings.telemetry),
@@ -650,6 +654,7 @@ void Frontend::activate(const Item& it, int dir) {
         break;
     case OPT_ASSIST: settings.aim_assist = (settings.aim_assist + dir + 4) % 4; push(Action::SettingsChanged); break;
     case OPT_TELEMETRY: settings.telemetry = !settings.telemetry; push(Action::SettingsChanged); break;
+    case OPT_GUN_OUTPUTS: settings.gun_outputs = !settings.gun_outputs; push(Action::SettingsChanged); break;
     case OPT_SAT:   // 0..200 % in steps of 10; a click past the top starts again from the bottom
         settings.saturation = dir > 0 && settings.saturation >= 200 && wrap_
                                   ? 0 : std::clamp(settings.saturation + 10 * dir, 0, 200);
@@ -1548,6 +1553,7 @@ void Frontend::first_value(Id id) {
     case OPT_VIBRATION: s.vibration = 0; break;
     case OPT_ASSIST: s.aim_assist = 0; break;
     case OPT_TELEMETRY: s.telemetry = true; break;
+    case OPT_GUN_OUTPUTS: s.gun_outputs = true; break;
     case OPT_RT: s.ray_tracing = 0; break;
     case OPT_MENU_MUSIC: s.menu_music = true; break;
     case OPT_POINTER: s.pointer_sight = true; break;

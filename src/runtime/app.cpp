@@ -27,6 +27,7 @@
 #include <windowsx.h>   // GET_X_LPARAM
 
 #include "gamepad.h"
+#include "gun_outputs.h"
 #include "inputs.h"
 #include "options.h"
 #include "ppc_rt.h"
@@ -318,6 +319,21 @@ int main(int argc, char** argv) {
     CreateDirectoryA("save", nullptr);
     CreateDirectoryA("out", nullptr);   // dumps, screenshots, out/missing.txt
     g_eeprom.load("save/eeprom.bin", false);
+    // GUN OUTPUTS from the command line (the window opens it as the menu says otherwise)
+    if (!g_opt.outputs_log.empty() && !gun_outputs_log(g_opt.outputs_log.c_str())) {
+        fprintf(stderr, "Cannot write %s\n", g_opt.outputs_log.c_str());
+        return 1;
+    }
+    if (g_opt.outputs_port > 0) {
+        std::string why;
+        if (!gun_outputs_open(g_opt.outputs_port, why)) {
+            fprintf(stderr, "[outputs] %s\n", why.c_str());
+            return 1;
+        }
+        printf("[outputs] MAME network outputs on 127.0.0.1:%d (game \"%s\")\n", g_opt.outputs_port, GUN_OUTPUTS_GAME);
+    }
+    if (g_opt.outputs_port > 0 || !g_opt.outputs_log.empty())
+        atexit(gun_outputs_end);   // "mame_stop" also when --frames ends the run (the game thread exits)
 
     // The game code uses the original CPU's stack as memory and nests
     // many calls: run it on a thread with 512 MB of native stack.
@@ -583,9 +599,53 @@ int main(int argc, char** argv) {
         }
         FrontendSettings pc = frontend.other;   // with EXPERIENCE as it is now
         pc.experience = s.experience;
-        pc.telemetry = s.telemetry;   // a key of the whole game
+        pc.telemetry = s.telemetry;   // keys of the whole game
+        pc.gun_outputs = s.gun_outputs;
         FrontendSettings::save("save/settings.ini", pc, s);
     };
+    // GUN OUTPUTS (gun_outputs.h): the server for the light guns' force-feedback
+    // programs, as the menu says (the one --outputs-port opened stays open), and
+    // what it is doing for the menu's row
+    std::string outputs_error;   // why the server could not open its port
+    int outputs_clients = -3;    // the programs connected when the note was written (-1 closed)
+    auto outputs_note = [&] {
+        const int n = gun_outputs_clients();
+        if (n == outputs_clients) return;
+        outputs_clients = n;
+        const std::wstring port = std::to_wstring(g_opt.outputs_port > 0 ? g_opt.outputs_port : GUN_OUTPUTS_PORT);
+        const std::wstring game = L"swtrilgy";
+        std::wstring note;
+        if (!outputs_error.empty()) note = L"Not available: " + std::wstring(outputs_error.begin(), outputs_error.end());
+        else if (n == 0)
+            note = L"Waiting on port " + port + L" for Hook Of The Reaper or QMamehook (MAME network outputs, game \"" + game + L"\")";
+        else if (n > 0)
+            note = L"Connected: " + std::to_wstring(n) + (n == 1 ? L" program receives" : L" programs receive") +
+                   L" the recoil, hits and shield (game \"" + game + L"\")";
+        if (note != frontend.outputs_note) {
+            frontend.outputs_note = note;
+            frontend.invalidate();
+        }
+    };
+    auto apply_gun_outputs = [&] {
+        outputs_error.clear();
+        if (g_opt.outputs_port <= 0) {
+            if (g_opt.gun_outputs && gun_outputs_clients() < 0) {
+                std::string why;
+                if (gun_outputs_open(GUN_OUTPUTS_PORT, why))
+                    printf("[outputs] MAME network outputs on 127.0.0.1:%d (game \"%s\")\n", GUN_OUTPUTS_PORT, GUN_OUTPUTS_GAME);
+                else {
+                    outputs_error = why;
+                    printf("[outputs] %s\n", why.c_str());
+                }
+            } else if (!g_opt.gun_outputs && gun_outputs_clients() >= 0) {
+                gun_outputs_close();
+                printf("[outputs] off\n");
+            }
+        }
+        outputs_clients = -3;   // the note written again
+        outputs_note();
+    };
+    apply_gun_outputs();
     auto close_menu = [&] {
         frontend.open(Frontend::Screen::None);
         ui.hide();
@@ -702,6 +762,8 @@ int main(int argc, char** argv) {
         }
         if (!presenter.pump()) break;
         double loop_from = qpc_seconds();
+        if (g_hold) gun_outputs_held();   // the game stands still: no recoil left on, and a program that connects welcomed
+        outputs_note();
         // PLAY: straight to the mission select. Once the game is past its boot
         // it runs on with nothing on screen, through the SEGA logo (which
         // takes no coin), while the coin and START go in for the player
@@ -811,8 +873,9 @@ int main(int argc, char** argv) {
                     frontend.invalidate();
                     break;
                 case Frontend::Action::SettingsChanged: {   // applied as at launch
-                    const bool was_interp = g_opt.interp;
+                    const bool was_interp = g_opt.interp, was_outputs = g_opt.gun_outputs;
                     live_options_from_settings(g_opt, s);
+                    if (g_opt.gun_outputs != was_outputs) apply_gun_outputs();
                     apply_sound_options();
                     toast.set_volume(g_opt.volume);
                     apply_video_options(renderer);
@@ -1150,6 +1213,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 100 && !g_parked; i++) Sleep(10);   // a frame takes ~17 ms; 1 s is plenty
     g_audio.stop();
     stats_save();
+    gun_outputs_end();   // "mame_stop" to the light guns' programs
     fflush(stdout);
     ui.shutdown();
     if (toast_shown) toast_layer.shutdown();
