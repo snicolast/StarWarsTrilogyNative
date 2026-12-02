@@ -27,5 +27,5 @@ void gun_outputs_end();
 
 // The game thread: every vblank
 void gun_outputs_frame();
-// The MIDI byte the game just sent to the sound board (the laser's sound: a shot)
+// The MIDI byte the game just sent to the sound board (the player's weapons' sounds: the shots)
 void gun_outputs_midi(uint8_t v);

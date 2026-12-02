@@ -397,7 +397,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {   // MIDI byte to the sound board
         g_irq_state &= ~0x40;
-        gun_outputs_midi(v);   // the laser's sound: a shot (GUN OUTPUTS)
+        gun_outputs_midi(v);   // the weapons' sounds: the shots (GUN OUTPUTS)
         g_sound.midi_write(v);
     }
     if (a == 0xF0080004) {
