@@ -60,12 +60,6 @@ PlayerAim player_aim(int player) {
     return {x, y, x >= 0 && y >= 0 && x <= 1 && y <= 1};
 }
 
-int pad_player(int pad, uint32_t connected) {
-    if (pad < 0 || pad >= 32) return 1;
-    uint32_t below = connected & ((1u << pad) - 1);   // a pad before this one is player 1's
-    return below ? 1 : 0;
-}
-
 static double now_seconds() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();

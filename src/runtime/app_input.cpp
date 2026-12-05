@@ -85,7 +85,6 @@ void poll_keyboard_mouse(HWND hwnd) {
     last_cursor = cursor;
     p1.trigger = down(VK_LBUTTON);
     p1.offscreen = down(VK_RBUTTON);
-    g_inputs.p[1].trigger = g_inputs.p[1].offscreen = false;   // a second pad adds its buttons after this
     POINT pt;
     GetCursorPos(&pt);
     ScreenToClient(hwnd, &pt);
@@ -106,10 +105,11 @@ void poll_keyboard_mouse(HWND hwnd) {
 }
 
 // Gamepads (gamepad.h), after the keyboard and mouse: their buttons are added
-// to those of the player pad_player() gives them. The first pad shares player
-// 1 with the mouse, and whichever moved last aims. START joins the game, takes
-// player 1's sight from the mouse or, pressed by the pad that plays, pauses
-// it; BACK pauses. Returns true when a pad asks for the pause menu.
+// to player 1's (the game has one lever). Every pad shares player 1 with the
+// mouse, and whichever moved last aims: a cabinet's yoke works next to a
+// second USB board for coin and EVENT, whichever of the two Windows lists
+// first (issue #125). START joins the game, takes player 1's sight from the
+// mouse or, pressed by the pad that plays, pauses it; BACK pauses. Returns true when a pad asks for the pause menu.
 Gamepads g_pads;
 GamepadSettings g_pad_settings;
 
@@ -442,10 +442,9 @@ bool poll_gamepads(HWND hwnd) {
     for (int i = 0; i < Gamepads::MAX; i++) {
         const PadState& pad = g_pads.pad(i);
         if (!pad.connected) continue;
-        int p = pad_player(i, connected);
-        PlayerInputs& pl = g_inputs.p[p];
-        if (pad.aimed && p == 0) g_p1_pad = i;
-        if (p == 1 || g_p1_pad == i) set_player_aim(p, pad.aim_x, pad.aim_y);
+        PlayerInputs& pl = g_inputs.p[0];
+        if (pad.aimed) g_p1_pad = i;
+        if (g_p1_pad == i) set_player_aim(0, pad.aim_x, pad.aim_y);
         else {   // the mouse aims: the pad's sight waits where the mouse is
             PlayerAim a = player_aim(0);
             g_pads.set_aim(i, a.x, a.y);
