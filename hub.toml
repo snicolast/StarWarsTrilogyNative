@@ -32,6 +32,16 @@ url = "https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.z
 sha256 = "ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5"
 to = "third_party/downloads/miniz-3.0.2.zip"
 
+# The game's art (the menus' pictures, the pads' button icons): Nico SWT's
+# folder of Nico HD Packs, copied into the game's folder when it is configured
+# (cmake/hd_pack.cmake). The same file, URL and SHA256 as third_party/deps.txt
+# (tools/pin_pack.py writes both)
+[[fetch]]
+name = "HD pack"
+url = "https://github.com/snicolast/nicohdpacks/archive/053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip"
+sha256 = "c5676a30d347b7c88d1e6f338a0cb10d7b861702fadd107464f13cf9b4e3dfbd"
+to = "third_party/downloads/nicohdpacks-053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip"
+
 # DLAA/DLSS: built with a compiler other than MSVC, the game reaches DLSS
 # through dlss_bridge.dll (tools/dlss_bridge), which only MSVC can build. It is
 # built from this repository in NicoLauncher-Hub (dlss/, with NVIDIA's license
