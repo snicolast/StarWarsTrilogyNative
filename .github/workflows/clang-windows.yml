@@ -64,7 +64,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "configure failed" }
           cmake --build build\cmake --target nico_swt
           if ($LASTEXITCODE -ne 0) { throw "the module did not build" }
-          $exports = llvm-objdump -p build\nico_swt.dll | Select-String -Pattern '^\s+\[\s*\d+\] (\S+)$'
-          $names = $exports | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $exports = llvm-readobj --coff-exports build\nico_swt.dll | Select-String -Pattern '^\s*Name: (\S+)'
+          $names = @($exports | ForEach-Object { $_.Matches[0].Groups[1].Value })
           if (($names -join ',') -ne 'nico_game_entry') { throw "the module exports $($names -join ', '), not nico_game_entry alone" }
           Write-Host "build\nico_swt.dll exports nico_game_entry alone"
