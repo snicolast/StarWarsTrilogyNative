@@ -9,6 +9,10 @@ Star Wars Trilogy.app/
 save/
 /achievements/
 textures/
+# The art: Nico HD Packs' nicoswt/, copied here by the build (cmake/hd_pack.cmake)
+/res/menu/
+/res/pad/
+/res/.hd_pack
 *.dll
 *.spv
 third_party/ngx/

@@ -1,6 +1,9 @@
-# Libraries downloaded at build time (not kept in the repository).
+# Libraries downloaded at build time (not kept in the repository), and the
+# game's art (the HDPack line, Nico SWT's folder of Nico HD Packs, at one
+# commit: tools/pin_pack.py moves it, and hub.toml's).
 # Read by CMakeLists.txt and tools\get_deps.bat: name, file, URL, SHA256.
 # Download fails? Save the file from the URL in third_party\downloads\ with
 # the same name and run build.bat again.
 SDL3  SDL3-3.4.18.tar.gz  https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz  9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 miniz miniz-3.0.2.zip     https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip            ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5
+HDPack nicohdpacks-a839d3edd56527448c757164429441d7ebf6d653.zip https://github.com/snicolast/nicohdpacks/archive/a839d3edd56527448c757164429441d7ebf6d653.zip a8b0be3fb755c5f91c0c23c9fd8f2205a9cd0095638f2c61f3b582ea4c2b248f

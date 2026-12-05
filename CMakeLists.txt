@@ -94,7 +94,7 @@ add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 # macOS and Linux the window, the mouse and keyboard and the sound too):
 # downloaded once at configure time and linked statically
 include(FetchContent)
-# SDL3 and miniz (third_party/deps.txt: file, URL, SHA256). build.bat downloads
+# SDL3, miniz and the HD pack (third_party/deps.txt: file, URL, SHA256). build.bat downloads
 # them first into third_party/downloads (tools/get_deps.bat, with retries); a
 # copy there is used instead of the URL, so a file saved there by hand works too
 function(swt_dep name)
@@ -147,6 +147,9 @@ FetchContent_Declare(miniz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(miniz)   # the release zip has no CMake project: just the two files
 set(MINIZ_DIR ${miniz_SOURCE_DIR})
+
+# The art: Nico HD Packs, nicoswt/, copied into the game's folder (cmake/hd_pack.cmake)
+include(cmake/hd_pack.cmake)
 
 # MoltenVK, Vulkan on Metal (macOS): downloaded once at configure time and
 # copied next to the program, where VkPresenter loads it
