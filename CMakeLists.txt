@@ -269,6 +269,17 @@ else()
         res/app.rc)
 endif()
 
+# The sound board's 68000 and the recompiled program. On Windows they are
+# object libraries (swt_musashi, swt_program, below), the same objects linked
+# into the game and into its module for NicoEngine (the end of this file), so
+# that they are compiled once; elsewhere they are the game's own sources
+set(SWT_MUSASHI_SOURCES ${MUSASHI_DIR}/m68kcpu.c ${MUSASHI_DIR}/softfloat/softfloat.c ${MUSASHI_DIR}/m68kdasm.c ${MUSASHI_GEN}/m68kops.c)
+if(WIN32)
+    set(SWT_SHARED_SOURCES)
+else()
+    set(SWT_SHARED_SOURCES ${SWT_MUSASHI_SOURCES} ${GEN_SOURCES})
+endif()
+
 # WIN32: a windowed program on Windows, so no console window opens with the
 # game. main() stays the entry point (/ENTRY below); app.cpp attaches to the
 # console of a terminal it was started from, so the log still shows there
@@ -316,16 +327,12 @@ add_executable(StarWarsTrilogy WIN32
     src/video/r3d_renderer.cpp
     src/video/r3d_raytrace.cpp
     third_party/volk/volk.c
-    ${MUSASHI_DIR}/m68kcpu.c
-    ${MUSASHI_DIR}/softfloat/softfloat.c
     src/audio/audio_stream.cpp
     src/audio/scsp.cpp
     src/audio/sound_board.cpp
     src/audio/dsb2.cpp
     src/audio/explosion_sound.cpp
-    ${MUSASHI_DIR}/m68kdasm.c
-    ${MUSASHI_GEN}/m68kops.c
-    ${GEN_SOURCES}
+    ${SWT_SHARED_SOURCES}
     ${PLATFORM_SOURCES}
 )
 add_dependencies(StarWarsTrilogy shaders)
@@ -416,6 +423,24 @@ elseif(WIN32)
     endif()
 endif()
 
+# On Windows the 68000 and the recompiled program are compiled once, as the
+# game's own sources are (the same folders, definitions and options as
+# StarWarsTrilogy's above), and linked into the game and into its module
+if(WIN32)
+    set(swt_shared swt_musashi)
+    add_library(swt_musashi OBJECT ${SWT_MUSASHI_SOURCES})
+    if(GEN_SOURCES)
+        add_library(swt_program OBJECT ${GEN_SOURCES})
+        list(APPEND swt_shared swt_program)
+    endif()
+    foreach(lib ${swt_shared})
+        target_include_directories(${lib} PRIVATE $<TARGET_PROPERTY:StarWarsTrilogy,INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${lib} PRIVATE $<TARGET_PROPERTY:StarWarsTrilogy,COMPILE_DEFINITIONS>)
+        target_compile_options(${lib} PRIVATE $<TARGET_PROPERTY:StarWarsTrilogy,COMPILE_OPTIONS>)
+        target_link_libraries(StarWarsTrilogy PRIVATE ${lib})
+    endforeach()
+endif()
+
 # Unit tests (ctest): the 2D composition against golden hashes, the
 # command-line table, the audio queue, the ROM layout read from the zip,
 # the OGS-TS telemetry sender over a fake game RAM, GUN OUTPUTS' recoil and
@@ -479,5 +504,76 @@ if(SWT_TESTS)
     find_package(Python3 3.10 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME rom_table COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rom_table_test.py ${CMAKE_SOURCE_DIR})
+    endif()
+endif()
+
+# The game as a module of NicoEngine's (docs/NICOENGINE.md): nico_swt.dll in
+# build/, where nicoengine.toml names it for the engine, made with the
+# engine's cmake/nico_game_module.cmake from the NicoEngine commit
+# third_party/deps.txt fixes (moving it on is a pull request that changes
+# that line: tools/pin_engine.py), or from a checkout:
+#   cmake ... -DNICO_ENGINE_DIR=<a NicoEngine checkout>
+# Its side (src/engine/), its scene builder and emulator as the engine runs
+# them, the engine's Model 3 adapter, and the program and the 68000 above,
+# the same objects as the game's. StarWarsTrilogy.exe never loads it and is
+# built the same without it: without the program (no ROM), on a system other
+# than Windows, or when the engine could not be downloaded, there is none
+if(WIN32 AND GEN_SOURCES)
+    set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout to make the game's module with (empty: downloaded at the commit in third_party/deps.txt)")
+    file(TO_CMAKE_PATH "${NICO_ENGINE_DIR}" engine_dir)
+    if(NOT engine_dir)
+        # (downloaded once, unpacked in a folder of that commit's: a new
+        # commit is unpacked anew, its files with the time of unpacking, so
+        # nothing made from the last one is taken for newer)
+        file(STRINGS ${CMAKE_SOURCE_DIR}/third_party/deps.txt line REGEX "^NicoEngine ")
+        string(STRIP "${line}" line)
+        string(REGEX REPLACE "[ \t]+" ";" line "${line}")
+        list(GET line 1 engine_file)
+        list(GET line 2 engine_url)
+        list(GET line 3 engine_hash)
+        string(REGEX REPLACE "\\.zip$" "" engine_name "${engine_file}")
+        set(engine_zip ${CMAKE_SOURCE_DIR}/third_party/downloads/${engine_file})
+        set(engine_root ${CMAKE_BINARY_DIR}/nicoengine/${engine_name})
+        if(NOT EXISTS ${engine_root}/.unpacked)
+            set(engine_ok TRUE)
+            if(EXISTS ${engine_zip})
+                file(SHA256 ${engine_zip} got)
+                if(NOT got STREQUAL engine_hash)
+                    file(REMOVE ${engine_zip})
+                endif()
+            endif()
+            if(NOT EXISTS ${engine_zip})
+                file(DOWNLOAD ${engine_url} ${engine_zip}.part EXPECTED_HASH SHA256=${engine_hash} STATUS got)
+                list(GET got 0 code)
+                if(code EQUAL 0)
+                    file(RENAME ${engine_zip}.part ${engine_zip})
+                else()
+                    file(REMOVE ${engine_zip}.part)
+                    list(GET got 1 why)
+                    message(WARNING "NicoEngine could not be downloaded (${why}): no module of the game for it this time. "
+                                    "The game builds all the same; save ${engine_url} as ${engine_zip} for the module")
+                    set(engine_ok FALSE)
+                endif()
+            endif()
+            if(engine_ok)
+                file(REMOVE_RECURSE ${engine_root})
+                file(ARCHIVE_EXTRACT INPUT ${engine_zip} DESTINATION ${engine_root} TOUCH)
+                file(TOUCH ${engine_root}/.unpacked)
+            endif()
+        endif()
+        # (the archive holds one folder, named after the repository and the commit)
+        file(GLOB found ${engine_root}/*/cmake/nico_game_module.cmake)
+        set(engine_dir)
+        if(found)
+            list(GET found 0 found)
+            get_filename_component(found "${found}" DIRECTORY)
+            get_filename_component(engine_dir "${found}" DIRECTORY)
+        endif()
+    endif()
+    if(engine_dir AND EXISTS ${engine_dir}/cmake/nico_game_module.cmake)
+        include(${engine_dir}/cmake/nico_game_module.cmake)
+        nico_model3_module(swt PROGRAM swt_program MUSASHI swt_musashi)
+    elseif(engine_dir)
+        message(WARNING "No NicoEngine in ${engine_dir} (no cmake/nico_game_module.cmake): no module of the game for it")
     endif()
 endif()

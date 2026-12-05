@@ -50,3 +50,21 @@ jobs:
         run: cmake --build build\cmake --target shaders m68kmake tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test menu_music_test achievements_csv_test disk_writer_test telemetry_test gun_outputs_test
       - name: Test
         run: ctest --test-dir build\cmake --output-on-failure
+      # The game's module for NicoEngine (docs/NICOENGINE.md), with a stand-in
+      # in the place of the recompiled program, which is made from the ROM:
+      # it builds from the engine's commit in third_party/deps.txt, and gives
+      # the engine its one name
+      - name: The module for NicoEngine, with a stand-in program
+        shell: pwsh
+        run: |
+          Set-Content build\gen\fns.h "#pragma once`n#include `"ppc_rt.h`"`nvoid fn_FFF00100(Ctx& c);`nstruct FnEntry { uint32_t addr; void (*fn)(Ctx&); };`nextern const FnEntry g_fn_table[];`nextern const int g_fn_count;"
+          Set-Content build\gen\table.cpp "#include `"fns.h`"`nvoid fn_FFF00100(Ctx&) {}`nconst FnEntry g_fn_table[] = {{0xFFF00100u, fn_FFF00100}};`nconst int g_fn_count = 1;"
+          Set-Content build\gen\files.cmake 'set(GEN_SOURCES ${GEN_DIR}/table.cpp)'
+          cmake build\cmake
+          if ($LASTEXITCODE -ne 0) { throw "configure failed" }
+          cmake --build build\cmake --target nico_swt
+          if ($LASTEXITCODE -ne 0) { throw "the module did not build" }
+          $exports = llvm-readobj --coff-exports build\nico_swt.dll | Select-String -Pattern '^\s*Name: (\S+)'
+          $names = @($exports | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          if (($names -join ',') -ne 'nico_game_entry') { throw "the module exports $($names -join ', '), not nico_game_entry alone" }
+          Write-Host "build\nico_swt.dll exports nico_game_entry alone"

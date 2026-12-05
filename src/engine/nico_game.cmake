@@ -1,0 +1,56 @@
+# Star Wars Trilogy's side for NicoEngine (docs/NICOENGINE.md): what the
+# engine compiles of this game, read by the engine's
+# cmake/nico_game_module.cmake for the game's module (the end of
+# CMakeLists.txt, nico_swt). The game's own build never reads it, and nothing
+# in this folder is needed to build or play the game.
+
+# The version of the engine's game API this side keeps (NICO_GAME_API_VERSION
+# in the engine's api/nico_game_api.h). From 2 on the game gives its table
+# (live_game.cpp, nico_game_entry) and the engine's host calls it; 6 gives
+# the frames through the table (live_game.cpp gives the engine's adapter's:
+# model3_tables.h), which lets the game be a module of its own; 7 the lever
+# module, which the engine runs and whose state it gives the game
+set(NICO_GAME_API 7)
+set(NICO_GAME_ID swt)
+set(NICO_GAME_BOARD model3)
+
+# The Model 3 adapter, which reads the game's frames: the engine always takes
+# the scene builder and the 2D of src/video (r3d_state, r3d_scene, r3d_screen,
+# r3d_world, tilegen, sky_pack, image_io); these are this game's own besides
+# (from src/video): the explosions its builder draws, whose sounds they play
+# (src/audio/explosion_sound.cpp), and its debugging switches
+# (src/runtime/env_switches.cpp)
+set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
+
+# The game running inside the engine: the cabinet's game alone. The emulator
+# of the board, its drive board and its sound, from src/. The menus, the
+# records, the telemetry and the guns' outputs of the PC edition are not
+# compiled: live_host.cpp stands for them. Its Step 2.1 board has no 53C810
+set(NICO_GAME_LIVE_SOURCES
+    runtime/runtime.cpp
+    runtime/eeprom.cpp
+    runtime/disk_writer.cpp
+    runtime/jtag.cpp
+    runtime/drive_board.cpp
+    runtime/inputs.cpp
+    runtime/game_flow.cpp
+    runtime/aim_hooks.cpp
+    audio/audio_out.cpp
+    audio/audio_stream.cpp
+    audio/scsp.cpp
+    audio/sound_board.cpp
+    audio/dsb2.cpp)
+set(NICO_GAME_LIVE_C_SOURCES third_party/z80/z80.c)                # (C files from the repository's root)
+set(NICO_GAME_LIVE_INCLUDE third_party/z80 third_party/minimp3)    # (folders from the repository's root)
+set(NICO_GAME_MUSASHI third_party/musashi)   # the sound board's 68000
+
+# This folder: what stands for the game's window inside the engine (compiled
+# with the emulator) and the game's table (starting it, its controls, its
+# settings) with the board's moments
+set(NICO_GAME_HOST live_host.cpp)
+set(NICO_GAME_START live_game.cpp)
+
+# The engine's control modules it is played with (NICO_MODULE_* in the API,
+# also said in the table): the lever (the engine's modules/lever.h), which
+# the engine runs and whose state it gives the game
+set(NICO_GAME_MODULES lever)

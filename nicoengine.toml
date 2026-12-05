@@ -1,0 +1,6 @@
+# Star Wars Trilogy for NicoEngine (docs/NICOENGINE.md): the engine opens this
+# folder as a project and loads the game from the library its build makes
+# (CMakeLists.txt, nico_swt). The game never reads this file, nor does
+# NicoLauncher (its file is hub.toml).
+
+module = "build/nico_swt.dll"
