@@ -6,4 +6,4 @@
 # the same name and run build.bat again.
 SDL3  SDL3-3.4.18.tar.gz  https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz  9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 miniz miniz-3.0.2.zip     https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip            ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5
-HDPack nicohdpacks-053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip https://github.com/snicolast/nicohdpacks/archive/053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip c5676a30d347b7c88d1e6f338a0cb10d7b861702fadd107464f13cf9b4e3dfbd
+HDPack nicohdpacks-a839d3edd56527448c757164429441d7ebf6d653.zip https://github.com/snicolast/nicohdpacks/archive/a839d3edd56527448c757164429441d7ebf6d653.zip a8b0be3fb755c5f91c0c23c9fd8f2205a9cd0095638f2c61f3b582ea4c2b248f

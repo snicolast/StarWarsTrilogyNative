@@ -38,9 +38,9 @@ to = "third_party/downloads/miniz-3.0.2.zip"
 # (tools/pin_pack.py writes both)
 [[fetch]]
 name = "HD pack"
-url = "https://github.com/snicolast/nicohdpacks/archive/053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip"
-sha256 = "c5676a30d347b7c88d1e6f338a0cb10d7b861702fadd107464f13cf9b4e3dfbd"
-to = "third_party/downloads/nicohdpacks-053943d1b1603210ac1bbc9f49ae654e1b8f6a27.zip"
+url = "https://github.com/snicolast/nicohdpacks/archive/a839d3edd56527448c757164429441d7ebf6d653.zip"
+sha256 = "a8b0be3fb755c5f91c0c23c9fd8f2205a9cd0095638f2c61f3b582ea4c2b248f"
+to = "third_party/downloads/nicohdpacks-a839d3edd56527448c757164429441d7ebf6d653.zip"
 
 # DLAA/DLSS: built with a compiler other than MSVC, the game reaches DLSS
 # through dlss_bridge.dll (tools/dlss_bridge), which only MSVC can build. It is
