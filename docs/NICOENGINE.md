@@ -73,11 +73,13 @@ program (no ROM), on another system, or when NicoEngine could not be
 downloaded, there is no module, and the game builds as before.
 
 - **Which NicoEngine**: one commit, written with its archive's URL and
-  SHA256 in `third_party/deps.txt` (for `build.bat` and `CMakeLists.txt`)
-  and in `hub.toml` (for NicoLauncher). It is downloaded like SDL3 and
-  miniz, with no git, and unpacked in the build folder under that commit's
-  name. Moving to another commit is a pull request:
-  `python tools/pin_engine.py <commit>` writes both places.
+  SHA256 in `third_party/nicoengine.txt`. CMake downloads it itself (about
+  5 MB, with no git) and unpacks it in the build folder under that commit's
+  name. It is not in `third_party/deps.txt` or `hub.toml` on purpose:
+  `build.bat` and NicoLauncher download nothing of it beforehand, so a
+  download that fails (no network, GitHub down) only leaves the module out,
+  with a warning, and never stops the game's own build. Moving to another
+  commit is a pull request: `python tools/pin_engine.py <commit>`.
 - **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
 - **The checks** (`clang-windows.yml`) build the module with a stand-in in
   the place of the program, and check it exports `nico_game_entry` alone.

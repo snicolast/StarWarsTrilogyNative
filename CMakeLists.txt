@@ -510,8 +510,8 @@ endif()
 # The game as a module of NicoEngine's (docs/NICOENGINE.md): nico_swt.dll in
 # build/, where nicoengine.toml names it for the engine, made with the
 # engine's cmake/nico_game_module.cmake from the NicoEngine commit
-# third_party/deps.txt fixes (moving it on is a pull request that changes
-# that line: tools/pin_engine.py), or from a checkout:
+# third_party/nicoengine.txt fixes (moving it on is a pull request that
+# changes that line: tools/pin_engine.py), or from a checkout:
 #   cmake ... -DNICO_ENGINE_DIR=<a NicoEngine checkout>
 # Its side (src/engine/), its scene builder and emulator as the engine runs
 # them, the engine's Model 3 adapter, and the program and the 68000 above,
@@ -519,13 +519,13 @@ endif()
 # built the same without it: without the program (no ROM), on a system other
 # than Windows, or when the engine could not be downloaded, there is none
 if(WIN32 AND GEN_SOURCES)
-    set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout to make the game's module with (empty: downloaded at the commit in third_party/deps.txt)")
+    set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout to make the game's module with (empty: downloaded at the commit in third_party/nicoengine.txt)")
     file(TO_CMAKE_PATH "${NICO_ENGINE_DIR}" engine_dir)
     if(NOT engine_dir)
         # (downloaded once, unpacked in a folder of that commit's: a new
         # commit is unpacked anew, its files with the time of unpacking, so
         # nothing made from the last one is taken for newer)
-        file(STRINGS ${CMAKE_SOURCE_DIR}/third_party/deps.txt line REGEX "^NicoEngine ")
+        file(STRINGS ${CMAKE_SOURCE_DIR}/third_party/nicoengine.txt line REGEX "^NicoEngine ")
         string(STRIP "${line}" line)
         string(REGEX REPLACE "[ \t]+" ";" line "${line}")
         list(GET line 1 engine_file)
@@ -543,13 +543,22 @@ if(WIN32 AND GEN_SOURCES)
                 endif()
             endif()
             if(NOT EXISTS ${engine_zip})
-                file(DOWNLOAD ${engine_url} ${engine_zip}.part EXPECTED_HASH SHA256=${engine_hash} STATUS got)
+                # (its SHA256 checked after: EXPECTED_HASH would make a failed download an error)
+                file(DOWNLOAD ${engine_url} ${engine_zip}.part STATUS got
+                     TIMEOUT 300 INACTIVITY_TIMEOUT 30)   # (no network: given up on soon, the game builds)
                 list(GET got 0 code)
+                list(GET got 1 why)
+                if(code EQUAL 0)
+                    file(SHA256 ${engine_zip}.part got_hash)
+                    if(NOT got_hash STREQUAL engine_hash)
+                        set(code 1)
+                        set(why "its SHA256 is ${got_hash}, not ${engine_hash}")
+                    endif()
+                endif()
                 if(code EQUAL 0)
                     file(RENAME ${engine_zip}.part ${engine_zip})
                 else()
                     file(REMOVE ${engine_zip}.part)
-                    list(GET got 1 why)
                     message(WARNING "NicoEngine could not be downloaded (${why}): no module of the game for it this time. "
                                     "The game builds all the same; save ${engine_url} as ${engine_zip} for the module")
                     set(engine_ok FALSE)
