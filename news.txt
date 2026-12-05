@@ -11,6 +11,10 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[33] 2026-12-06
+- Several controllers at once: each one now steers and fires, so a cabinet's yoke works next to a USB board for coin and EVENT. The one moved last aims
+- Linux: the game builds with GCC 16 too (Fedora 45)
+
 [32] 2026-12-05
 - The menu pictures and the pad button icons now come from Nico HD Packs, a repository of their own, downloaded when the game is built (no change in play)
 
