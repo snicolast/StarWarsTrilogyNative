@@ -47,9 +47,9 @@ to = "third_party/downloads/nicoswt-a839d3e.zip"
 # (tools/pin_engine.py writes both)
 [[fetch]]
 name = "NicoEngine"
-url = "https://github.com/snicolast/NicoEngine/archive/21bd10ce993c8bd6f9add0a8538d1f8fb85d5d83.zip"
-sha256 = "31cfe3b7482a6fbca738e83445952648d8e9f86ed85f1eb3d10400ebeb0e34c6"
-to = "third_party/downloads/NicoEngine-21bd10ce993c8bd6f9add0a8538d1f8fb85d5d83.zip"
+url = "https://github.com/snicolast/NicoEngine/archive/8750021369022d2c9aaf123182d15c6eedfbdb69.zip"
+sha256 = "41afb98696baf85a82a3c991707e491baa2958e7dab01bb5693772b654017f60"
+to = "third_party/downloads/NicoEngine-8750021369022d2c9aaf123182d15c6eedfbdb69.zip"
 
 # DLAA/DLSS: built with a compiler other than MSVC, the game reaches DLSS
 # through dlss_bridge.dll (tools/dlss_bridge), which only MSVC can build. It is
