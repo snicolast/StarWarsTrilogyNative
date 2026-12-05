@@ -1,0 +1,136 @@
+# Star Wars Trilogy in NicoEngine
+
+[NicoEngine](https://github.com/snicolast/NicoEngine) is the engine the Nico
+recompilations share. It runs this game inside its own program, with its
+editor and options, from a module this game's build makes:
+`build/nico_swt.dll`, with the game's scene builder, its emulator and its
+sound, the engine's Model 3 adapter and the game's own recompiled program
+(`build/gen`, made from your ROM by this game's build). The engine opens this
+folder as a project and loads that library. Nothing the engine does there
+changes how the game plays by itself, and `StarWarsTrilogy.exe` is built the
+same with or without it: the game still draws with its own renderer.
+
+The engine asks every game for the same things, through its **game API**
+(the engine's `docs/GAME_API.md` and `api/nico_game_api.h`). This file says
+what this game gives, where it is, and what in the game must not be deleted
+or renamed although the game itself may not use it.
+
+**API version kept: 7** (`src/engine/nico_game.cmake`, `NICO_GAME_API`).
+
+## The game's side: `src/engine/`
+
+Compiled into the game's module for the engine (`nico_swt`, below);
+`StarWarsTrilogy.exe` never has it.
+
+| File | What it is |
+| --- | --- |
+| `nico_game.cmake` | What goes into the engine's side of the game: the API version, the game's id, the adapter's own files, the emulator's files, the Z80 and the 68000 cores, the control modules. The engine's `cmake/nico_game_module.cmake` reads it. |
+| `game_scene.h` | The game as the engine's Model 3 adapter sees it: identity, the builder's setup (the game's own explosions, no duel or stage until the running game says it), the viewports that follow the world's camera and the star field, the material traits, the renderer's extras on from the start. |
+| `live_game.h`, `live_game.cpp` | The game running in the engine. `live_game.cpp` gives the game's table (`nico_game_entry`, plain C, the module's one export): starting the boards as `app.cpp` does for the cabinet's game, holding it, its controls, its settings, stopping it, and its frames, made by the engine's adapter (`new_source`, `new_live_frames`: the engine's `model3/model3_tables.h`). `live_game.h` has what is still C++: the board's moments around each frame's build (the picture's width, the duel and the stage told to the builder), the skies, the objects, the report. |
+| `live_host.cpp` | What the emulator asks of whoever hosts it, stood in for: the records, the frame log, the telemetry and the guns' outputs are never on inside the engine. What the game is at (a duel turns the lever round, the stage) is read at each vblank as the game's own `stats_frame` does. |
+
+Inside the engine the game is the cabinet's: a coin and START, attract mode,
+no menu of the PC edition, nothing written to `save/` but the cabinet's
+EEPROM (kept apart from the game's own).
+
+## The pieces
+
+| # | Piece | This game |
+| --- | --- | --- |
+| 1 | Identity | `game_scene.h` (`NAME`, `ID`, `REPO`, `EXE`), `nico_game.cmake` (`NICO_GAME_ID`, `NICO_GAME_BOARD`) |
+| 2 | Scene | `src/video/r3d_scene.*`: `R3DSceneBuilder` with `build`, `set_vrom`, `instances()`, and `R3DViewport::build_index`, `shares_world`, `stars` |
+| 3 | Frame state | `src/video/r3d_state.*`: `R3DFrameState`, and the game's snapshots |
+| 4 | Material traits | The builder's `R3D_*` vertex flags, which the engine's adapter turns into its materials; `game_scene.h`'s `traits`: what no shadow falls on (`R3D_NO_SHADOW`) and what gives off light and casts none (`R3D_LUMINOUS`) |
+| 5 | Culled faces | Not kept by the builder: the engine's adapter finds them with a second build of the frame (`game_scene.h`, `KEEPS_BACKS`) |
+| 6 | Wide screen and HUD | The builder's `set_fov_widened`, `set_view_wide`, told before each frame (`live_before_build`); nothing of the screen goes out to the sides yet |
+| 7 | Packs and skies | None: the game's art is its menus' (Nico HD Packs), not read inside the engine |
+| 8 | Life | The table's `start`, `hold`, `shown`, `stop` (`live_game.cpp`) |
+| 9 | Runtime hooks | `live_host.cpp`: 9 stand-ins, and `stats_frame` and `swt_playing` as the game's own |
+| 10 | Controls | The engine's lever module (`NICO_MODULE_LEVER`, its `modules/lever.h`), run by the engine: the table's `controls` gives where the lever is held (the game's own `set_player_aim`, which knows which way up the lever is in a duel), the trigger, the second trigger, the EVENT button and the cabinet's buttons to the game's `Inputs`; a pad's coin and START are the game's `press_coin` and `press_start`; the drive board's force (`g_ffb_shake`) goes to the pad that flies through the engine (`NicoHost::rumble`). `lever_needs` tells the module how much the game widened its view, that the lever's whole travel takes the sight over 1 / 1.2 of it (as `app_input.cpp`), the screen's shape and the buttons' names |
+| 11 | Settings | The table's `setting_count`, `setting`, `set`: Sound and Music. The lever's pages (Keyboard, Mouse, Pad) and a pad's vibration are the engine's |
+| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `src/runtime/ppc_rt.h` |
+| 13 | Weather | None |
+
+From version 2 the engine's host calls the game's table; from version 6
+the frames of pieces 2, 3, 5 and 6 go through it too (`new_source`,
+`new_live_frames`, made by the engine's Model 3 adapter in the module);
+version 7 is the lever module's. What the Model 3 adapter reads around each
+frame (`live_before_build`, `live_builder`, `live_after_build`,
+`live_skies`, `live_objects`, `live_report`) is still C++, compiled with it
+into the module, until the API has a part for the board.
+
+## The game as the engine's module: `nico_swt`
+
+The end of `CMakeLists.txt` makes `build/nico_swt.dll` with the engine's
+`cmake/nico_game_module.cmake`, taken from the NicoEngine commit this game
+pins: this folder's `src/engine/`, the scene builder and 2D compiled as the
+adapter reads them (`NICO_IN_ENGINE`), the emulator and the sound as
+`nico_game.cmake` lists them, the engine's Model 3 adapter and the game API's
+frames. On Windows the recompiled program and the 68000 (`swt_program`,
+`swt_musashi`) are object libraries, the same objects `StarWarsTrilogy.exe`
+links, compiled with its options, so they are compiled once. Without the
+program (no ROM), on another system, or when NicoEngine could not be
+downloaded, there is no module, and the game builds as before.
+
+- **Which NicoEngine**: one commit, written with its archive's URL and
+  SHA256 in `third_party/deps.txt` (for `build.bat` and `CMakeLists.txt`)
+  and in `hub.toml` (for NicoLauncher). It is downloaded like SDL3 and
+  miniz, with no git, and unpacked in the build folder under that commit's
+  name. Moving to another commit is a pull request:
+  `python tools/pin_engine.py <commit>` writes both places.
+- **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
+- **The checks** (`clang-windows.yml`) build the module with a stand-in in
+  the place of the program, and check it exports `nico_game_entry` alone.
+
+The library speaks to the engine through the API's plain C tables alone,
+so the engine and the game may be built with different compilers. It opens
+no device: the engine gives it the controls. `nicoengine.toml` at the top of
+this folder says where it is, for the engine (not `hub.toml`, whose keys
+NicoLauncher checks). The engine refuses a module of an API version it does
+not read, with the reason.
+
+## Do not delete or rename
+
+The engine compiles these and calls them by name. Changing one breaks the
+game's module, not the game's own program.
+
+**Files it compiles:** `src/video/` `r3d_state.cpp`, `r3d_scene.cpp`,
+`r3d_screen.cpp`, `r3d_world.cpp`, `tilegen.cpp`, `sky_pack.cpp`,
+`image_io.cpp`, `r3d_explosions.cpp`; `src/audio/explosion_sound.cpp`,
+`src/runtime/env_switches.cpp`; and the files listed in `nico_game.cmake`
+(`NICO_GAME_LIVE_SOURCES`, the Z80 and the Musashi cores). A file moved or
+split there is fixed in `nico_game.cmake`, in the same pull request.
+
+**The scene builder** (`r3d_scene.h`): `R3DSceneBuilder::build`, `set_vrom`,
+`instances()`, `set_procedural_sky`, `set_fov_widened`, `set_view_wide`;
+`R3DViewport::build_index`, `shares_world`, `stars`, `trans_first`,
+`trans_count`; `R3DInstance::opaque`; `R3DVertex::tex`; the flags
+`R3D_NO_SHADOW`, `R3D_LUMINOUS` and the material ones; `r3d_set_swt_duel`,
+`r3d_set_swt_stage`, `r3d_set_swt_explosions`. `instances()` and
+`build_index` are used by nothing in the game itself.
+
+**The emulator** (`runtime.h`, `inputs.h`, `ppc_rt.h`, `options.h`):
+`game_thread`, `load_rom`, `g_crom`, `g_banked`, `g_vrom`, `g_drive_rom`,
+`g_data_dir`, `g_ram`, `RAM_SIZE`, `g_sound`, `g_audio`, `g_eeprom`,
+`g_hold`, `g_quit`, `g_parked`, `g_boot_skip`, `g_fast_idle`,
+`g_skip_attract`, `g_realtime`, `g_qpf`, `g_start_time`, `g_sight_scale`,
+`g_wide_view`, `g_wide_applied`, `g_swt_duel`, `g_swt_top_state`,
+`g_ffb_shake`, `g_inputs` (`coin`, `start`, `trigger`, `offscreen`, `event`,
+`test`, `service`), `set_player_aim`, `press_coin`, `press_start`,
+`join_update`, `rd8`, `rd32`, `disk_flush`, `Options` (`cubic_samples`,
+`rear_boost`, `speakers`, `show_boot`), `Scsp::set_cubic`,
+`swt_env_on`.
+
+**What `live_host.cpp` stands for** (declared by the game, defined by its
+window's files the engine leaves out): `g_opt`, `frame_log`, `stats_frame`,
+`stats_game_cheated`, `stats_enter`, `telemetry_frame`, `gun_outputs_frame`,
+`gun_outputs_midi`, `swt_playing`. A new function the runtime calls from one
+of those files needs a stand-in there too.
+
+## Shared with the game's own window, and written twice
+
+`swt_playing` (a game being played: `stats.cpp`) and what `stats_frame`
+reads of the stage and the duel are written in both `stats.cpp` and
+`live_host.cpp`; the lever's reading of the keyboard, the mouse and a pad
+is the game's window's (`app_input.cpp`, `gamepad.cpp`) and the engine's
+lever module. Worth watching when they change.
