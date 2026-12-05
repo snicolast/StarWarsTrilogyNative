@@ -11,6 +11,10 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[32] 2026-12-05
+- The menu pictures and the pad button icons now come from Nico HD Packs, a repository of their own, downloaded when the game is built (no change in play)
+- If the menu logo, background or button icons are missing after the update, please open an issue on GitHub
+
 [31] 2026-12-02
 - GUN OUTPUTS: recoil now also in Hoth and Endor, on the snowspeeder, the speeder bike and the blaster on foot
 
