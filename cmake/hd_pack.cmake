@@ -1,7 +1,8 @@
 # The game's art (the menus' pictures and the pads' button icons) is not kept
 # in this repository: it is Nico SWT's folder of Nico HD Packs
-# (https://github.com/snicolast/nicohdpacks, nicoswt/), downloaded at
-# configure time at the commit third_party/deps.txt fixes (its HDPack line;
+# (https://github.com/snicolast/nicohdpacks, nicoswt/), published there as
+# releases of its own (nicoswt-<commit>, with nicoswt.zip). It is downloaded at
+# configure time from the release third_party/deps.txt fixes (its HDPack line;
 # tools/pin_pack.py moves it, and hub.toml's). Its files are copied into the
 # game's folder, where the game reads them: res/menu/, res/pad/.
 #
@@ -17,22 +18,22 @@ file(TO_CMAKE_PATH "${HD_PACK_DIR}" HD_PACK_DIR)
 set(stamp ${CMAKE_SOURCE_DIR}/res/.hd_pack)
 if(HD_PACK_DIR)
     set(pack_id "checkout ${HD_PACK_DIR}")
-    set(pack_root ${HD_PACK_DIR})
+    set(pack ${HD_PACK_DIR}/nicoswt)
 else()
     swt_dep(HDPack)
-    # (SOURCE_SUBDIR: a folder with no CMakeLists.txt, so it is only unpacked)
+    # (the zip's one folder, nicoswt/, is unpacked as hd_pack's source; SOURCE_SUBDIR:
+    # a folder with no CMakeLists.txt, so it is only unpacked)
     FetchContent_Declare(hd_pack
         URL ${HDPack_URL}
         URL_HASH ${HDPack_HASH}
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
-        SOURCE_SUBDIR nicoswt)
+        SOURCE_SUBDIR res)
     FetchContent_MakeAvailable(hd_pack)
     set(pack_id ${HDPack_HASH})
-    set(pack_root ${hd_pack_SOURCE_DIR})
+    set(pack ${hd_pack_SOURCE_DIR})
 endif()
-set(pack ${pack_root}/nicoswt)
 if(NOT EXISTS ${pack}/res/menu)
-    message(FATAL_ERROR "No nicoswt/res/menu in the HD pack (${pack_root})")
+    message(FATAL_ERROR "No res/menu in the HD pack (${pack})")
 endif()
 set(last "")
 if(EXISTS ${stamp})
@@ -53,4 +54,4 @@ if(NOT last STREQUAL pack_id)
     file(WRITE ${stamp} "${pack_id}\n")
 endif()
 list(LENGTH pack_files n)
-message(STATUS "The HD pack: ${n} files from ${pack_root} (${copied} checked or copied)")
+message(STATUS "The HD pack: ${n} files from ${pack} (${copied} checked or copied)")

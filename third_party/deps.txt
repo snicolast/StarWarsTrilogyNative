@@ -1,6 +1,6 @@
 # Libraries downloaded at build time (not kept in the repository), and the
-# game's art (the HDPack line, Nico SWT's folder of Nico HD Packs, at one
-# commit: tools/pin_pack.py moves it, and hub.toml's).
+# game's art (the HDPack line, a release of Nico SWT's folder of Nico HD
+# Packs: tools/pin_pack.py moves it, and hub.toml's).
 # Read by CMakeLists.txt and tools\get_deps.bat: name, file, URL, SHA256.
 # Download fails? Save the file from the URL in third_party\downloads\ with
 # the same name and run build.bat again.
