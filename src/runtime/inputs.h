@@ -52,8 +52,9 @@ struct Inputs {
 extern Inputs g_inputs;
 
 // Aim of a player as a fraction of the screen (outside 0..1 = off the
-// screen): sets the lever's ADC values (player 1's; a second pad's aim is
-// kept but read by nothing). The mouse and the pads all aim through here.
+// screen): sets the lever's ADC values (player 1's; player 2's, from
+// --auto's aim2, is kept but read by nothing). The mouse and the pads all
+// aim through here.
 void set_player_aim(int player, float x, float y);
 // Star Wars Trilogy: the shakes of the lever's force feedback since the
 // pads last took them (0..1; runtime.cpp, from the drive board's motors)
@@ -71,11 +72,6 @@ PlayerAim player_aim(int player);
 float lever_fraction(int axis);
 double sight_reach(int axis);   // how much farther the sight goes at full tilt, drawn smaller (aim_hooks.cpp)
 extern std::atomic<bool> g_fixed_aim;    // --aim: the ADC values stay fixed
-
-// Which player a pad controls (0 or 1), given the connected pads as a bit
-// mask: the first connected pad shares player 1 with the mouse, whenever it
-// was plugged in, and the others are player 2's
-int pad_player(int pad_index, uint32_t connected);
 
 // A pad's coin / start, held for 0.1 s: driven by the clock, so whoever polls
 // the controls (the window at the monitor's rate) calls join_update() each time

@@ -4,8 +4,8 @@
 // (the sticks move its sight, with a response curve and a speed-up at full
 // tilt; the gyroscope moves it too on pads that have one; an aim assist
 // slows it over the dinosaurs and follows them), fires, reloads
-// and vibrates; in the menus it sends PadKeys. app.cpp decides which player
-// a pad controls.
+// and vibrates; in the menus it sends PadKeys. Every pad plays player 1
+// (app_input.cpp: whichever moved last aims).
 //
 // Buttons (positions, so the same on every pad):
 //   fire    R2, R1, bottom face button      reload  L2, L1, left / right face buttons
