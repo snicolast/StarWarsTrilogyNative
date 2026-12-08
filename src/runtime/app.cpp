@@ -352,6 +352,8 @@ int main(int argc, char** argv) {
     int window_w = int(SCREEN_H * 2 * std::clamp(g_opt.max_aspect, 4.0f / 3.0f, 2.4f));
     if (RECT work; SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0))
         window_w = std::max(SCREEN_W * 2, std::min(window_w, int(work.right - work.left) - 64));
+    // (the pipelines the GPU's driver compiles, kept for the next run)
+    presenter.set_pipeline_cache_file("save/pipeline_cache.bin");
     if (!presenter.init("Star Wars Trilogy Native by snicolast", window_w, SCREEN_H * 2, g_opt.dlaa)) {
         fprintf(stderr, "Could not start Vulkan; try --headless\n");
         MessageBoxA(nullptr, "Could not start Vulkan. Update the graphics driver: the game needs Vulkan 1.3.",
@@ -669,6 +671,7 @@ int main(int argc, char** argv) {
     std::vector<uint32_t> toast_pixels;
     bool toast_shown = toast.init("third_party/fonts") && toast_layer.init(presenter);
     toast.set_volume(g_opt.volume);
+    presenter.save_pipeline_cache();   // what start-up compiled, kept even if the run ends without shutdown()
 
     // Hands composed 2D layers to the renderer (their new pictures go separately)
     auto apply_2d = [&](const Layers2D& l) {

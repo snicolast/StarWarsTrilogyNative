@@ -174,6 +174,9 @@ bool VkPresenter::pump() {
     return !quit_;
 }
 
+// (show_wait) The system's events into SDL's queue, where pump() takes them
+void VkPresenter::peek_messages() { SDL_PumpEvents(); }
+
 void VkPresenter::destroy_window() {
     if (g_window) SDL_DestroyWindow(g_window);
     g_window = nullptr;

@@ -501,60 +501,11 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         const std::vector<uint8_t> clear(4, 0);
         upload_slot(compose_set_, 3, overlay_sampler_, 0, 1, 1, clear);
     }
-#ifdef __linux__
-    // The driver's compiled shaders, kept from one start to the next: on a slow
-    // one (Mesa on a Raspberry Pi) the first start compiles them for minutes.
-    // Linux only: the Windows and macOS drivers keep their own shader cache.
-    // The driver checks the file is its own (vendor, device, its cache UUID)
-    constexpr const char* CACHE_FILE = "save/pipelines.bin";
-    std::vector<char> cached;
-    if (FILE* f = fopen(CACHE_FILE, "rb")) {
-        fseek(f, 0, SEEK_END);
-        long size = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (size > 32) {
-            cached.resize(size_t(size));
-            if (fread(cached.data(), 1, cached.size(), f) != cached.size()) cached.clear();
-        }
-        fclose(f);
-    }
-    if (cached.size() > 32) {   // its header: size, version, vendor, device, UUID
-        uint32_t vendor, device;
-        memcpy(&vendor, cached.data() + 8, 4);
-        memcpy(&device, cached.data() + 12, 4);
-        if (vendor != props.vendorID || device != props.deviceID ||
-            memcmp(cached.data() + 16, props.pipelineCacheUUID, VK_UUID_SIZE) != 0)
-            cached.clear();   // another GPU or driver: compiled again
-    }
-    VkPipelineCacheCreateInfo pci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    pci.initialDataSize = cached.size();
-    pci.pInitialData = cached.empty() ? nullptr : cached.data();
-    if (vkCreatePipelineCache(dev_, &pci, nullptr, &pipeline_cache_) != VK_SUCCESS) pipeline_cache_ = VK_NULL_HANDLE;
-    if (cached.empty())
-        printf("[video] compiling the shaders: on a slow GPU driver (a Raspberry Pi) this first start can take "
-               "minutes, the next ones much less\n");
-#endif
     init_log("pipelines (the driver compiles the shaders)");
+    starting_ = true;
     bool pipelines = create_pipelines();
+    starting_ = false;
     init_log(pipelines ? "renderer ready" : "pipelines failed");
-#ifdef __linux__
-    if (pipelines && pipeline_cache_ && cached.empty()) {
-        size_t size = 0;
-        vkGetPipelineCacheData(dev_, pipeline_cache_, &size, nullptr);
-        std::vector<char> data(size);
-        if (size && vkGetPipelineCacheData(dev_, pipeline_cache_, &size, data.data()) == VK_SUCCESS) {
-            // Written aside, then renamed: a process killed while writing leaves
-            // no truncated file with a valid header for the next start
-            constexpr const char* TEMP_FILE = "save/pipelines.bin.tmp";
-            CreateDirectoryA("save", nullptr);
-            if (FILE* f = fopen(TEMP_FILE, "wb")) {
-                bool written = fwrite(data.data(), 1, size, f) == size;
-                written = fclose(f) == 0 && written;
-                if (!written || rename(TEMP_FILE, CACHE_FILE) != 0) remove(TEMP_FILE);
-            }
-        }
-    }
-#endif
     return pipelines;
 }
 
@@ -675,8 +626,9 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     gp.pDynamicState = &dy;
     gp.layout = d.layout;
     VkPipeline p = VK_NULL_HANDLE;
-    VkResult made = vkCreateGraphicsPipelines(dev_, pipeline_cache_, 1, &gp, nullptr, &p);
+    VkResult made = vkCreateGraphicsPipelines(dev_, vk_->pipeline_cache(), 1, &gp, nullptr, &p);
     if (made != VK_SUCCESS) fprintf(stderr, "[vulkan] could not create pipeline %d (%d)\n", count, int(made));
+    if (wait_of_) vk_->show_wait(WAIT_LINE, std::min(1.0f, float(++wait_made_) / float(wait_of_)));
     // The driver compiles the shaders here: seconds each on a slow one, the first time
     double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - pipeline_from).count();
     if (took > 2.0) printf("[vulkan] pipeline %d: its shaders took the driver %.1f s\n", count, took);
@@ -684,20 +636,42 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
 }
 
 bool R3DRenderer::create_pipelines() {
-    VkShaderModule r3d_vs = make_module(dev_, spv_r3d_vert, sizeof(spv_r3d_vert));
+    // The shaders' own number (FNV-1a of their SPIR-V, and below of what else
+    // the pipelines are made for): the presenter knows by it whether the file
+    // of compiled pipelines is for them
+    uint64_t shaders = 1469598103934665603ull;
+    auto mix = [&](const void* data, size_t bytes) {
+        for (size_t i = 0; i < bytes; i++) shaders = (shaders ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+    };
+    auto load = [&](const uint32_t* spv, size_t bytes) {
+        mix(spv, bytes);
+        return make_module(dev_, spv, bytes);
+    };
+    VkShaderModule r3d_vs = load(spv_r3d_vert, sizeof(spv_r3d_vert));
     // With ray queries the 3D pass can also trace the sun shadows
-    VkShaderModule r3d_fs = rt_.ready() ? make_module(dev_, spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
-                                        : make_module(dev_, spv_r3d_frag, sizeof(spv_r3d_frag));
-    VkShaderModule c_vs = make_module(dev_, spv_compose_vert, sizeof(spv_compose_vert));
-    VkShaderModule c_fs = no_indexing_  ? make_module(dev_, spv_compose_plain_frag, sizeof(spv_compose_plain_frag))
-                          : few_images_ ? make_module(dev_, spv_compose_few_frag, sizeof(spv_compose_few_frag))
-                                        : make_module(dev_, spv_compose_frag, sizeof(spv_compose_frag));
-    VkShaderModule b_fs = make_module(dev_, spv_bloom_frag, sizeof(spv_bloom_frag));
-    VkShaderModule rays_fs = make_module(dev_, spv_rays_frag, sizeof(spv_rays_frag));
-    VkShaderModule ao_fs = rt_.ready() ? make_module(dev_, spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
-                                       : make_module(dev_, spv_ao_frag, sizeof(spv_ao_frag));
-    VkShaderModule aoa_fs = make_module(dev_, spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
+    VkShaderModule r3d_fs = rt_.ready() ? load(spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
+                                        : load(spv_r3d_frag, sizeof(spv_r3d_frag));
+    VkShaderModule c_vs = load(spv_compose_vert, sizeof(spv_compose_vert));
+    VkShaderModule c_fs = no_indexing_  ? load(spv_compose_plain_frag, sizeof(spv_compose_plain_frag))
+                          : few_images_ ? load(spv_compose_few_frag, sizeof(spv_compose_few_frag))
+                                        : load(spv_compose_frag, sizeof(spv_compose_frag));
+    VkShaderModule b_fs = load(spv_bloom_frag, sizeof(spv_bloom_frag));
+    VkShaderModule rays_fs = load(spv_rays_frag, sizeof(spv_rays_frag));
+    VkShaderModule ao_fs = rt_.ready() ? load(spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
+                                       : load(spv_ao_frag, sizeof(spv_ao_frag));
+    VkShaderModule aoa_fs = load(spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
     bool motion = motion_pass_ = dlaa_.ready();
+    uint32_t made_for[4] = {uint32_t(samples_), motion ? 1u : 0u, few_images_ ? uint32_t(overlay_slots_) : 0u,
+                            uint32_t(vk_->swap_format())};
+    mix(made_for, sizeof(made_for));
+    // At start-up, pipelines the file does not hold are compiled now, which
+    // takes a while: the window says so, with a bar that fills as they are
+    // made (make_pipeline)
+    bool kept = vk_->pipelines_kept(shaders);
+    wait_made_ = 0;
+    wait_of_ = starting_ && !kept ? 12 : 0;
+    if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
+    if (starting_) init_log(kept ? "pipelines kept in save/pipeline_cache.bin" : "pipelines not in save/pipeline_cache.bin: compiling them");
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
                        .depth = true, .depth_write = true, .vertex_input = true, .samples = samples_,
@@ -735,6 +709,8 @@ bool R3DRenderer::create_pipelines() {
     ao_apply_glow_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
                                     .samples = samples_, .multiply = true});
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
+    wait_of_ = 0;
     return opaque_ && translucent_ && trans_depth_ && shadow_ && rays_ && compose_measure_ && compose_ && bloom_ && ao_pass_ && ao_apply_ && ao_apply_glow_;
 }
 
@@ -2366,7 +2342,6 @@ void R3DRenderer::shutdown() {
     vkDeviceWaitIdle(dev_);
     for (auto p : {opaque_, translucent_, trans_depth_, shadow_, rays_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_})
         if (p) vkDestroyPipeline(dev_, p, nullptr);
-    if (pipeline_cache_) vkDestroyPipelineCache(dev_, pipeline_cache_, nullptr);
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
