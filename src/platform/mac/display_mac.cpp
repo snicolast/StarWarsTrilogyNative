@@ -92,6 +92,11 @@ void VkPresenter::set_mode(int mode, int w, int h) {
     mode_ = mode;
     fullscreen_ = mode != 0;
     resized_ = true;
+    // (still start-up's picture in the window: again, at its new size)
+    if (waiting_) {
+        std::string line = wait_line_;
+        show_wait(line.empty() ? nullptr : line.c_str(), wait_done_);
+    }
 }
 
 RECT VkPresenter::monitor_rect() const {

@@ -174,6 +174,15 @@ bool VkPresenter::pump() {
     return !quit_;
 }
 
+// (show_wait) The system's events into SDL's queue, where pump() takes them
+void VkPresenter::peek_messages() { SDL_PumpEvents(); }
+
+// While the game still loads: the same, the events wait for pump() (the menu)
+bool VkPresenter::pump_loading() {
+    SDL_PumpEvents();
+    return !quit_;
+}
+
 void VkPresenter::destroy_window() {
     if (g_metal_view) SDL_Metal_DestroyView(g_metal_view);
     g_metal_view = nullptr;

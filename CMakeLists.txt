@@ -315,6 +315,7 @@ add_executable(StarWarsTrilogy WIN32
     src/video/sky_pack.cpp
     src/video/image_io.cpp
     src/video/vk_presenter.cpp
+    src/video/wait_picture.cpp
     src/video/ui_overlay.cpp
     src/ui/frontend.cpp
     src/ui/frontend_draw.cpp
