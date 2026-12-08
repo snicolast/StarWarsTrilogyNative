@@ -11,6 +11,10 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[34] 2026-12-08
+- Faster boot: the game keeps its compiled shaders, so launches after the first start much quicker. Its logo and a spinner show while it loads, "Compiling shaders" with a bar when they are compiled
+- A black screen while the game loads, already in full screen if that is the display mode, no more white window
+
 [33] 2026-12-06
 - Several controllers at once: each one now steers and fires, so a cabinet's yoke works next to a USB board for coin and EVENT. The one moved last aims
 - Linux: the game should now build with GCC 16 too (Fedora 45)
