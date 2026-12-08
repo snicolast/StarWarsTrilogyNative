@@ -143,7 +143,8 @@ public:
 private:
     bool create_swapchain();
     void destroy_swapchain();
-    // A look at the window's messages, taking none of them (show_wait)
+    // The window's messages handled while the program is busy (show_wait):
+    // Windows, as pump(); SDL, its events queued for pump()
     void peek_messages();
     // display_modes(): only the usual shapes, plus the desktop's mode and the largest
     static std::vector<std::pair<int, int>> usual_modes(std::vector<std::pair<int, int>> modes, std::pair<int, int> desktop);
