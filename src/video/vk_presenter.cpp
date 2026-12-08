@@ -158,12 +158,10 @@ void VkPresenter::show_wait(const char* line, float done) {
     if (buffer || memory) vkQueueWaitIdle(queue_);
     if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
     if (memory) vkFreeMemory(device_, memory, nullptr);
-    // The window's messages handled: while the pipelines compile nobody reads
-    // them, and after five seconds Windows took the window for hung ("Not
-    // responding", the picture whitened over). Only looking at them (PM_NOREMOVE)
-    // is not enough when some are waiting: a cold start on NVIDIA (a new exe)
-    // still went "Not responding". They go to the window's own procedure, as
-    // pump() does: a close or Esc leaves quit_ set for the owner's loop
+    // A look at the window's messages, taking none of them: while the
+    // pipelines compile nobody reads them, and after five seconds Windows took
+    // the window for hung ("Not responding", the picture whitened over). A
+    // look is enough for it; what is waiting stays for the owner's own loop
     peek_messages();
     // No line (start-up's mark alone, or the compile done): the spinner says
     // the program is still at work; with a line, its bar says it instead
@@ -802,7 +800,8 @@ bool VkPresenter::pump() {
 }
 
 void VkPresenter::peek_messages() {
-    pump();
+    MSG msg;
+    PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
 }
 #endif
 
