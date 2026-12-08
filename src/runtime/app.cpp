@@ -354,7 +354,12 @@ int main(int argc, char** argv) {
         window_w = std::max(SCREEN_W * 2, std::min(window_w, int(work.right - work.left) - 64));
     // (the pipelines the GPU's driver compiles, kept for the next run)
     presenter.set_pipeline_cache_file("save/pipeline_cache.bin");
-    if (!presenter.init("Star Wars Trilogy Native by snicolast", window_w, SCREEN_H * 2, g_opt.dlaa)) {
+    // The saved MODE and RESOLUTION already: the window opens black and as it
+    // stays, not a window that goes full screen once the menu is ready
+    const int launch_mode = g_opt.menu ? ini.display_mode : 0, launch_w = g_opt.menu ? ini.res_w : 0,
+              launch_h = g_opt.menu ? ini.res_h : 0;
+    if (!presenter.init("Star Wars Trilogy Native by snicolast", window_w, SCREEN_H * 2, g_opt.dlaa, launch_mode,
+                        launch_w, launch_h)) {
         fprintf(stderr, "Could not start Vulkan; try --headless\n");
         MessageBoxA(nullptr, "Could not start Vulkan. Update the graphics driver: the game needs Vulkan 1.3.",
                     "Star Wars Trilogy Native", MB_OK | MB_ICONERROR);
@@ -363,6 +368,9 @@ int main(int argc, char** argv) {
     printf("GPU: %s\n", presenter.device_name().c_str());
     g_pads.trigger_rumble = g_opt.trigger_rumble;
     g_pads.init();
+    // Windows' messages taken between the slow steps below (the main loop takes
+    // them from the first picture on): no "not responding" while it loads
+    presenter.pump_loading();
     timeBeginPeriod(1);
     QueryPerformanceFrequency(&g_qpf);
     QueryPerformanceCounter(&g_start_time);
@@ -413,6 +421,7 @@ int main(int argc, char** argv) {
                     "Star Wars Trilogy Native", MB_OK | MB_ICONERROR);
         return 1;
     }
+    presenter.pump_loading();
     // DLAA or DLSS asked for on a card without them (not an RTX): FXAA instead
     const bool dlss_failed = g_opt.dlaa && !renderer.dlaa_active();
     if (dlss_failed) g_opt.dlaa = false, g_opt.dlss = 0, g_opt.fxaa = true, g_opt.msaa = 1;
@@ -517,6 +526,7 @@ int main(int argc, char** argv) {
             };
         }
     }
+    presenter.pump_loading();
     if (g_opt.menu) {
         FrontendSettings& s = frontend.settings;
         s = ini;   // all of save/settings.ini (the controls, the paths...)...
@@ -546,7 +556,9 @@ int main(int argc, char** argv) {
         printf("[display] %zu resolutions\n", frontend.resolutions.size());
         presenter.set_vsync(s.vsync);
         if (s.display_mode != 0 || (s.res_w > 0 && s.res_h > 0)) {
-            presenter.set_mode(s.display_mode, s.res_w, s.res_h);
+            // (already in it since the window opened, unless the resolution was corrected above)
+            if (s.display_mode != launch_mode || s.res_w != launch_w || s.res_h != launch_h)
+                presenter.set_mode(s.display_mode, s.res_w, s.res_h);
             s.display_mode = presenter.mode();   // (a FULLSCREEN the monitor refused: BORDERLESS)
         }
         // the logo first (not when a debugging aid drives the menu)
