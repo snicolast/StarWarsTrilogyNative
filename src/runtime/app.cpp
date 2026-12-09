@@ -39,6 +39,7 @@
 #include "../ui/achievement_toast.h"
 #include "../ui/frontend.h"
 #include "../ui/menu_music.h"
+#include "settings.h"   // NicoEngine's pad_style (its frame/): BUTTON PROMPTS
 #include "../dogfight/dogfight.h"
 #include "../video/native_images.h"
 #include "../video/r3d_catalog.h"
@@ -566,6 +567,7 @@ int main(int argc, char** argv) {
         }
         printf("[display] %zu resolutions\n", frontend.resolutions.size());
         presenter.set_vsync(s.vsync);
+        presenter.set_gun_border(s.gun_border / 100.0f);   // WHITE BORDER, over everything the window shows
         if (s.display_mode != 0 || (s.res_w > 0 && s.res_h > 0)) {
             // (already in it since the window opened, unless the resolution was corrected above)
             if (s.display_mode != launch_mode || s.res_w != launch_w || s.res_h != launch_h)
@@ -626,7 +628,7 @@ int main(int argc, char** argv) {
         FrontendSettings pc = frontend.other;   // with EXPERIENCE as it is now
         pc.experience = s.experience;
         pc.telemetry = s.telemetry;   // keys of the whole game
-        pc.gun_outputs = s.gun_outputs;
+        pc.gun_outputs = s.gun_outputs, pc.gun_border = s.gun_border;
         FrontendSettings::save("save/settings.ini", pc, s);
     };
     // GUN OUTPUTS (gun_outputs.h): the server for the light guns' force-feedback
@@ -964,6 +966,7 @@ int main(int argc, char** argv) {
                     }
                     apply_control_settings(s);
                     presenter.set_vsync(s.vsync);
+                    presenter.set_gun_border(s.gun_border / 100.0f);
                     save_settings();
                     break;
                 }
@@ -1066,6 +1069,14 @@ int main(int argc, char** argv) {
             frontend.gamepads = names;
             frontend.gyro_pad = gyro;
             frontend.invalidate();
+        }
+        {   // BUTTON PROMPTS: a pad's buttons named and drawn as the pad last pressed has them (or as chosen)
+            const int last = g_pads.last_used();
+            const nico::PadStyle style = nico::pad_style_of(frontend.settings.button_prompts, last >= 0 && g_pads.pad(last).playstation);
+            if (style != nico::pad_style()) {
+                nico::set_pad_style(style);
+                frontend.invalidate();   // the key help: the other pad's buttons
+            }
         }
         const bool keys_listening = frontend.listening_keys();
         {   // KEYS waiting for a key or button: a joystick's or the mouse's (the keyboard's come as keys)

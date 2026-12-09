@@ -399,11 +399,22 @@ void Gamepads::read_joysticks(bool focused) {
             stick.down[size_t(b)] = SDL_GetJoystickButton(j, b);
             if (stick.down[size_t(b)] && (!was || size_t(b) >= was->down.size() || !was->down[size_t(b)])) stick.pressed.push_back(b);
         }
+        if (!stick.pressed.empty() && s.pad) last_used_id_ = s.id;   // (a pad, not a flight stick: BUTTON PROMPTS)
         ids[all.size()] = s.id;
         all.push_back(std::move(stick));
     }
     joysticks_ = std::move(all);
     std::copy(std::begin(ids), std::end(ids), std::begin(joystick_ids_));
+}
+
+int Gamepads::last_used() const {
+    int first = -1;
+    for (int i = 0; i < MAX; i++) {
+        if (!state_[i].connected) continue;
+        if (last_used_id_ && slot_[i].id == last_used_id_) return i;
+        if (first < 0) first = i;
+    }
+    return first;
 }
 
 // Accept, back and START pressed, and the direction held (0 up, 1 down,

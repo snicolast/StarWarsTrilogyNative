@@ -104,6 +104,9 @@ public:
     // poll), for OPTIONS > GUNS > KEYS (key_bindings.h). Nothing held
     // while the window is in the background
     const std::vector<nico::Joystick>& joysticks() const { return joysticks_; }
+    // The pad whose button was pressed last (the first connected until one
+    // is; -1 none), for BUTTON PROMPTS: which pad's buttons the menus draw
+    int last_used() const;
 
 private:
     struct Slot {
@@ -150,6 +153,7 @@ private:
     std::vector<PadKey> keys_;
     std::vector<nico::Joystick> joysticks_;
     uint32_t joystick_ids_[MAX] = {};   // each one's slot id, as joysticks_
+    uint32_t last_used_id_ = 0;        // last_used's slot id (0: none yet)
     std::vector<AimTarget> targets_;
     GamepadSettings set_;
     double now_ = 0;

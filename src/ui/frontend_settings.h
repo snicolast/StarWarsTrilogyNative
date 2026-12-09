@@ -57,6 +57,7 @@ struct FrontendSettings {
     bool menu_music = true; // the game's Main Title in the menus
     int sight_size = 80;    // the game's sight drawn at this size, % (Star Wars Trilogy)
     bool pointer_sight = true; // the sight goes where the mouse / light gun points (false: the mouse is the lever)
+    int button_prompts = 0;    // BUTTON PROMPTS: a pad's buttons in the menus and helps, 0 AUTO (as the pad), 1 XBOX, 2 PLAYSTATION
     // EXPERIENCE (the file's first section only): 0 PC EDITION, 1 ARCADE ORIGINAL. Each
     // experience keeps its own settings: PC EDITION's at the top of the file, ARCADE
     // ORIGINAL's in its [arcade] section
@@ -67,6 +68,9 @@ struct FrontendSettings {
     // GUN OUTPUTS: the recoil and the rest for the light guns' force-feedback programs
     // (TCP 8000, runtime/game_outputs.h); a key of the whole game, as TELEMETRY
     bool gun_outputs = false;
+    // WHITE BORDER: a white frame around the window, that % of its height (0 none, 1..5), for
+    // Sinden light guns; a key of the whole game, as The Lost World's
+    int gun_border = 0;
 
     // save/settings.ini; missing keys keep their current value. section: "" the
     // file's first one (PC EDITION and the keys of the whole game), "arcade" ARCADE ORIGINAL's

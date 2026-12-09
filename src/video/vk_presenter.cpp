@@ -168,6 +168,59 @@ void VkPresenter::show_wait(const char* line, float done) {
     if (shown) spinner_.show(hwnd_, wait_line_.empty());
 }
 
+// The gun border (set_gun_border): four bands of white copied onto the
+// finished image, top, bottom, left and right. White is every bit set in the
+// formats the window is given (8 or 10 bits a channel); none in another
+void VkPresenter::draw_gun_border(VkCommandBuffer cmd) {
+    const bool white_is_ones = format_ == VK_FORMAT_B8G8R8A8_UNORM || format_ == VK_FORMAT_B8G8R8A8_SRGB ||
+                               format_ == VK_FORMAT_R8G8B8A8_UNORM || format_ == VK_FORMAT_R8G8B8A8_SRGB ||
+                               format_ == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || format_ == VK_FORMAT_A2R10G10B10_UNORM_PACK32;
+    const uint32_t w = extent_.width, h = extent_.height;
+    if (!white_is_ones || w < 8 || h < 8) return;
+    const uint32_t band = std::clamp(uint32_t(gun_border_ * float(h) + 0.5f), 1u, std::min(w, h) / 4);
+    const VkDeviceSize bytes = VkDeviceSize(std::max(w, h)) * band * 4;
+    if (bytes > border_bytes_) {   // (the frame before is done with the old one: frame() waited for it)
+        if (border_buffer_) vkDestroyBuffer(device_, border_buffer_, nullptr);
+        if (border_memory_) vkFreeMemory(device_, border_memory_, nullptr);
+        border_buffer_ = VK_NULL_HANDLE, border_memory_ = VK_NULL_HANDLE, border_bytes_ = 0;
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size = bytes;
+        bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        if (vkCreateBuffer(device_, &bci, nullptr, &border_buffer_) != VK_SUCCESS) {
+            border_buffer_ = VK_NULL_HANDLE;
+            return;
+        }
+        VkMemoryRequirements req;
+        vkGetBufferMemoryRequirements(device_, border_buffer_, &req);
+        VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        mai.allocationSize = req.size;
+        mai.memoryTypeIndex = find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        void* data = nullptr;
+        if (mai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(device_, &mai, nullptr, &border_memory_) != VK_SUCCESS ||
+            vkBindBufferMemory(device_, border_buffer_, border_memory_, 0) != VK_SUCCESS ||
+            vkMapMemory(device_, border_memory_, 0, VK_WHOLE_SIZE, 0, &data) != VK_SUCCESS) {
+            vkDestroyBuffer(device_, border_buffer_, nullptr);
+            if (border_memory_) vkFreeMemory(device_, border_memory_, nullptr);
+            border_buffer_ = VK_NULL_HANDLE, border_memory_ = VK_NULL_HANDLE;
+            return;
+        }
+        memset(data, 0xFF, size_t(bytes));
+        vkUnmapMemory(device_, border_memory_);
+        border_bytes_ = bytes;
+    }
+    VkBufferImageCopy bands[4]{};
+    const VkOffset3D at[4] = {{0, 0, 0}, {0, int32_t(h - band), 0}, {0, int32_t(band), 0}, {int32_t(w - band), int32_t(band), 0}};
+    const VkExtent3D size[4] = {{w, band, 1}, {w, band, 1}, {band, h - 2 * band, 1}, {band, h - 2 * band, 1}};
+    for (int i = 0; i < 4; i++) {
+        bands[i].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        bands[i].imageOffset = at[i];
+        bands[i].imageExtent = size[i];
+    }
+    vk_image_barrier(cmd, current_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vkCmdCopyBufferToImage(cmd, border_buffer_, current_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 4, bands);
+    vk_image_barrier(cmd, current_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+}
+
 uint32_t VkPresenter::find_memory(uint32_t type_bits, VkMemoryPropertyFlags flags) const {
     VkPhysicalDeviceMemoryProperties props;
     vkGetPhysicalDeviceMemoryProperties(gpu_, &props);
@@ -876,6 +929,7 @@ void VkPresenter::frame(const RecordFn& record) {
     current_image_ = images_[index];
     vk_image_barrier(cmd_, images_[index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     record(cmd_, views_[index], extent_);
+    if (gun_border_ > 0 && !in_wait_) draw_gun_border(cmd_);
     double t2 = seconds();
     bool capture = !capture_path_.empty();
     if (capture) {
@@ -990,6 +1044,8 @@ void VkPresenter::shutdown() {
     if (device_) {
         vkDeviceWaitIdle(device_);
         destroy_swapchain();
+        if (border_buffer_) vkDestroyBuffer(device_, border_buffer_, nullptr);
+        if (border_memory_) vkFreeMemory(device_, border_memory_, nullptr);
         save_pipeline_cache();
         if (pipeline_cache_) vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
         vkDestroyDevice(device_, nullptr);

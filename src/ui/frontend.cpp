@@ -188,14 +188,14 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_REAR, AUDIO_TAB}, {OPT_SAMPLES, AUDIO_TAB},
     {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
     {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"},
-    {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB},
+    {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB}, {OPT_PROMPTS, CONTROLS_TAB},
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
     {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB},
     {OPT_DUEL_INVERT, CONTROLS_TAB, L"DUELS"},
     // (as The Lost World's GUNS)
     {OPT_POINTER, GUNS_TAB, L"MICE AND GUNS"},
     {OPT_KEYS, GUNS_TAB, L"KEYS AND BUTTONS"},
-    {OPT_GUN_OUTPUTS, GUNS_TAB, L"RECOIL"},
+    {OPT_GUN_OUTPUTS, GUNS_TAB, L"RECOIL AND BORDER"}, {OPT_GUN_BORDER, GUNS_TAB},
 };
 
 // Under each section's name in the column at the left
@@ -265,7 +265,7 @@ std::vector<Frontend::Item> Frontend::items() const {
     }
     case Screen::Play:
         return {{ARCADE, L"ARCADE CLASSIC", L"",
-                 pad_prompts ? L"The original arcade game.  Insert a coin with VIEW and press MENU to start"
+                 pad_prompts ? L"The original arcade game.  Insert a coin with " + pad_name(L"VIEW") + L" and press " + pad_name(L"MENU") + L" to start"
                              : L"The original arcade game.  Insert a coin with 5 and press 1, or BACK and START on a gamepad"},
                 // (a first version: PREVIEW for a while)
                 Item{DOGFIGHT, L"DOGFIGHT", L"PREVIEW", L"Space combat in an X-wing, from its cockpit: your squadron against the TIE fighters"},
@@ -449,6 +449,12 @@ std::vector<Frontend::Item> Frontend::items() const {
                                         : L"Turn on for light gun recoil and rumble (GUN4IR, OpenFIRE, Sinden...) through Hook Of The Reaper or QMamehook"},
                 {OPT_ASSIST, L"AIM ASSIST", BLOOM_LEVELS[settings.aim_assist],
                  L"With a gamepad the sight slows down over the enemy ships and follows them a little"},
+                {OPT_PROMPTS, L"BUTTON PROMPTS", settings.button_prompts == 1 ? L"XBOX" : settings.button_prompts == 2 ? L"PLAYSTATION" : L"AUTO",
+                 L"How the menus show the gamepad's buttons.  AUTO: as the pad in your hands has them "
+                 L"(cross, circle, square and triangle on a DualSense or DualShock; A, B, X and Y on the others)"},
+                {OPT_GUN_BORDER, L"WHITE BORDER", settings.gun_border ? std::to_wstring(settings.gun_border) + L"%" : std::wstring(L"OFF"),
+                 L"A white frame around the screen, over the game and the menus, for Sinden light guns (they find the screen by it).  "
+                 L"Its width is that share of the screen's height"},
                 {OPT_TELEMETRY, L"TELEMETRY", on_off(settings.telemetry),
                  L"Enable telemetry for use with motion simulators and haptics"},
                 {OPT_TELEMETRY_FORMAT, L"TELEMETRY FORMAT", L"OGS-TS",
@@ -460,7 +466,7 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_KEYS, L"KEYS", keys_set ? std::to_wstring(keys_set) + L" ADDED" : std::wstring(L"NONE ADDED"),
                  L"More keys and buttons for COIN, START, EVENT and the triggers: a key, a joystick's button (a coin or EVENT "
                  L"USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button"}};
-        std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? L"LB / RB change the section"
+        std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? pad_name(L"LB") + L" / " + pad_name(L"RB") + L" change the section"
                                                                : L"Q / E or Tab change the section, or click one"}};
         for (const OptionTab& o : OPTION_TABS)   // the open section's rows, in OPTION_TABS' order
             for (const Item& it : all) {
@@ -688,6 +694,11 @@ void Frontend::activate(const Item& it, int dir) {
     case OPT_ASSIST: settings.aim_assist = (settings.aim_assist + dir + 4) % 4; push(Action::SettingsChanged); break;
     case OPT_TELEMETRY: settings.telemetry = !settings.telemetry; push(Action::SettingsChanged); break;
     case OPT_GUN_OUTPUTS: settings.gun_outputs = !settings.gun_outputs; push(Action::SettingsChanged); break;
+    case OPT_PROMPTS: settings.button_prompts = (settings.button_prompts + dir + 3) % 3; push(Action::SettingsChanged); break;
+    case OPT_GUN_BORDER:   // OFF, 1..5 %; a click past the top starts again from OFF
+        settings.gun_border = dir > 0 && settings.gun_border >= 5 && wrap_ ? 0 : std::clamp(settings.gun_border + dir, 0, 5);
+        push(Action::SettingsChanged);
+        break;
     case OPT_SAT:   // 0..200 % in steps of 10; a click past the top starts again from the bottom
         settings.saturation = dir > 0 && settings.saturation >= 200 && wrap_
                                   ? 0 : std::clamp(settings.saturation + 10 * dir, 0, 200);
@@ -1607,6 +1618,8 @@ void Frontend::first_value(Id id) {
     case OPT_ASSIST: s.aim_assist = 0; break;
     case OPT_TELEMETRY: s.telemetry = true; break;
     case OPT_GUN_OUTPUTS: s.gun_outputs = true; break;
+    case OPT_PROMPTS: s.button_prompts = 0; break;
+    case OPT_GUN_BORDER: s.gun_border = 0; break;
     case OPT_RT: s.ray_tracing = 0; break;
     case OPT_MENU_MUSIC: s.menu_music = true; break;
     case OPT_POINTER: s.pointer_sight = true; break;

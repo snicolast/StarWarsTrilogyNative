@@ -160,6 +160,14 @@ if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
     message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
 endif()
 message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
+# BUTTON PROMPTS: a PlayStation pad's buttons (NicoEngine's res/pad/ps, drawn
+# for the ports from ElDuderino's CC0 icons), copied into the game's folder
+# beside the HD pack's Xbox ones (res/pad/ps/; COPYONLY: written only when they differ)
+file(GLOB nico_ps_icons ${NICO_ENGINE_DIR}/res/pad/ps/*.png)
+foreach(icon IN LISTS nico_ps_icons)
+    get_filename_component(name ${icon} NAME)
+    configure_file(${icon} ${CMAKE_SOURCE_DIR}/res/pad/ps/${name} COPYONLY)
+endforeach()
 
 # miniz, to read swtrilgy.zip directly (rom_zip.cpp): downloaded once at
 # configure time like SDL3

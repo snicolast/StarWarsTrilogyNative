@@ -103,7 +103,7 @@ private:
         OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_HDR, OPT_SHARPEN,
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
         OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
-        OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS,
+        OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS, OPT_PROMPTS, OPT_GUN_BORDER,
     };
     struct Item {
         Id id;
@@ -166,6 +166,7 @@ private:
     // none, a drawn disc or pill instead
     std::map<std::wstring, Picture> pad_icons_;
     const Picture& pad_icon(const std::wstring& button);
+    std::wstring pad_name(const std::wstring& button) const;   // "LB" / "L1", as BUTTON PROMPTS shows the pads (an Xbox pad's name in)
     // One entry of the key help at (x, y), h high: the gamepad's button when
     // pad_prompts (else the key, in a keycap), then what it does. x moves past
     // it. prompt_width: how far it moves x

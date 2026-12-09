@@ -76,6 +76,10 @@ public:
     void set_vsync(int mode) {
         if (mode != vsync_) vsync_ = mode, resized_ = true;
     }
+    // WHITE BORDER: a white frame around every picture the window shows (the
+    // game and the menus), that share of its height (0: none), for Sinden light
+    // guns, which find the screen by it (as NicoEngine's VkPresenter)
+    void set_gun_border(float of_height) { gun_border_ = of_height; }
 
     // Sees key presses and mouse messages first; returning true swallows
     // them (Esc then no longer closes the window)
@@ -219,6 +223,11 @@ private:
     std::shared_mutex swapchain_mutex_;   // wait_present() against the swapchain being replaced
     VkBuffer capture_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory capture_memory_ = VK_NULL_HANDLE;
+    float gun_border_ = 0;   // set_gun_border
+    VkBuffer border_buffer_ = VK_NULL_HANDLE;   // white, copied onto the picture's edges
+    VkDeviceMemory border_memory_ = VK_NULL_HANDLE;
+    VkDeviceSize border_bytes_ = 0;
+    void draw_gun_border(VkCommandBuffer cmd);
 };
 
 // Simple image barrier (all stages)

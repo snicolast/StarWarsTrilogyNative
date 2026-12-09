@@ -15,6 +15,7 @@
 #include "gamepad.h"
 #include "inputs.h"
 #include "key_bindings.h"
+#include "settings.h"   // NicoEngine's pad_style (its frame/): BUTTON PROMPTS
 #include "options.h"
 #include "mouse_confine.h"
 #include "runtime.h"
@@ -565,7 +566,7 @@ static void dogfight_controls(bool focused) {
     if (pad_touched) c.pad = true;
     else if (keys_touched) c.pad = false;
     if (last_pad < 0) c.pad = false;   // (no pad at all)
-    c.playstation = last_pad >= 0 && g_pads.pad(last_pad).playstation;
+    c.playstation = nico::pad_style() == nico::PadStyle::PlayStation;   // (BUTTON PROMPTS, app.cpp)
     c.nav_x = std::clamp(nav_x, -1.0f, 1.0f), c.nav_y = std::clamp(nav_y, -1.0f, 1.0f);
     c.accept = accept;
     c.back = back;

@@ -30,7 +30,7 @@ void FrontendSettings::load(const char* path, const char* section) {
         std::string k = key, v = value;
         bool on = v == "1" || v == "on" || v == "true";
         // (the keys of the whole game only in the first section)
-        if (!top && (k == "experience" || k == "telemetry" || k == "gun_outputs")) continue;
+        if (!top && (k == "experience" || k == "telemetry" || k == "gun_outputs" || k == "gun_border")) continue;
         if (k == "experience") experience = v == "arcade" ? 1 : 0;
         else if (k == "fullscreen") old_fullscreen = on;
         else if (k == "display_mode") display_mode = v == "fullscreen" ? 2 : v == "borderless" ? 1 : 0, mode_saved = true;
@@ -87,6 +87,8 @@ void FrontendSettings::load(const char* path, const char* section) {
         else if (k == "sight_size") sight_size = std::clamp(atoi(value) / 10 * 10, 50, 100);
         else if (k == "telemetry") telemetry = on;
         else if (k == "gun_outputs") gun_outputs = on;
+        else if (k == "gun_border") gun_border = std::clamp(atoi(value), 0, 5);
+        else if (k == "button_prompts") button_prompts = v == "xbox" ? 1 : v == "playstation" ? 2 : 0;
     }
     if (!mode_saved && old_fullscreen >= 0) display_mode = old_fullscreen;
     fclose(f);
@@ -122,13 +124,15 @@ std::string FrontendSettings::text(bool section) const {
              pad_speed, gyro, gyro_speed, BLOOM[vibration], BLOOM[aim_assist], RT_MODES[ray_tracing],
              splash, menu_music, pointer_sight ? "sight" : "lever", sight_size, pad_lever ? "lever" : "sight", INVERT[pad_invert]);
     out += buf;
-    snprintf(buf, sizeof(buf), "duel_invert = %s\naspect = %s\nexplosions = %s\ntrigger_rumble = %d\nrender_scale = %d\n",
+    static const char* const PROMPTS[3] = {"auto", "xbox", "playstation"};
+    snprintf(buf, sizeof(buf), "duel_invert = %s\naspect = %s\nexplosions = %s\ntrigger_rumble = %d\nrender_scale = %d\nbutton_prompts = %s\n",
              INVERT[duel_invert], ASPECT_WORDS[std::clamp(aspect, 0, ASPECT_COUNT - 1)], explosions ? "enhanced" : "arcade",
-             trigger_rumble, render_scale);
+             trigger_rumble, render_scale, PROMPTS[std::clamp(button_prompts, 0, 2)]);
     out += buf;
     if (!section) {
         out += telemetry ? "telemetry = 1\n" : "telemetry = 0\n";
         out += gun_outputs ? "gun_outputs = 1\n" : "gun_outputs = 0\n";
+        out += "gun_border = " + std::to_string(std::clamp(gun_border, 0, 5)) + "\n";
     }
     return out;
 }
