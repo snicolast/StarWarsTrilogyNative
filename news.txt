@@ -11,12 +11,6 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
-[35] 2026-12-09
-- New mode, DOGFIGHT (preview), under PLAY: first-person space combat in an X-wing, from its cockpit
-- SQUADRON BATTLE: your squadron against the TIE fighters in three rounds, each bigger and harder, with a TOP 5 for your initials
-- A short tutorial teaches the controls before the first battle; gamepad, keyboard and mouse
-- A first version: wider controller support and more modes will follow
-
 [34] 2026-12-08
 - Faster boot: the game keeps its compiled shaders, so launches after the first start much quicker. Its logo and a spinner show while it loads, "Compiling shaders" with a bar when they are compiled
 - A black screen while the game loads, already in full screen if that is the display mode, no more white window
