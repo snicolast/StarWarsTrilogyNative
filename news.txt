@@ -11,6 +11,15 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[35] 2026-12-09
+- New mode DOGFIGHT (PREVIEW), under PLAY: space combat in an X-wing, from its cockpit. SQUADRON BATTLE: your squadron against the TIE fighters, three rounds, each bigger and harder
+- DOGFIGHT has a short tutorial, laser heat, wingmen to save, aces, score streaks, its own music for each round, pad rumble and a TOP 5 with your initials. Y (or C) hides the cockpit
+- New GUNS section in OPTIONS: MOUSE / LIGHT GUN, KEYS, GUN OUTPUTS and WHITE BORDER
+- KEYS: two more keys or buttons each for COIN, START, EVENT and both triggers: a key, a joystick's button (a coin or EVENT USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button
+- WHITE BORDER: a white frame around the screen for Sinden light guns, 1 to 5 % of its height
+- BUTTON PROMPTS (OPTIONS > CONTROLS): the pad's buttons as on the pad in your hands, or always Xbox or PlayStation
+- install.bat and update.bat are gone: NicoLauncher installs and updates the game (build.bat still builds it with Visual Studio)
+
 [34] 2026-12-08
 - Faster boot: the game keeps its compiled shaders, so launches after the first start much quicker. Its logo and a spinner show while it loads, "Compiling shaders" with a bar when they are compiled
 - A black screen while the game loads, already in full screen if that is the display mode, no more white window
