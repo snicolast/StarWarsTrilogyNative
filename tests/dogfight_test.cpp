@@ -416,8 +416,9 @@ int main() {
         dogfight_reset();
     }
     // The mode's menu: on the black after the title, the flight standing
-    // still; down to RECORDS and in, back, MAIN MENU asks for the game's
-    // menu, START GAME the battle (its black lifting, the squadron's number told once)
+    // still; down to CONTROLS (asks for the settings, the menu stays), to
+    // RECORDS and in, back, MAIN MENU asks for the game's menu, START GAME
+    // the battle (its black lifting, the squadron's number told once)
     {
         dogfight_set_ai(true);
         dogfight_set_menu(true);
@@ -458,6 +459,11 @@ int main() {
         };
         push(0, 1);
         CHECK(dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 1);
+        CHECK(!dogfight_take_controls());
+        press();
+        CHECK(dogfight_take_controls() && !dogfight_take_controls() && dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 1);
+        push(0, 1);
+        CHECK(dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 2);
         press();
         CHECK(dogfight_screen(nullptr, nullptr, nullptr, nullptr) == 3);
         {
@@ -472,7 +478,7 @@ int main() {
         back();
         CHECK(dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 0);
         push(0, -1);
-        CHECK(dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 2);
+        CHECK(dogfight_screen(&choice, nullptr, nullptr, nullptr) == 1 && choice == 3);
         CHECK(!dogfight_take_menu());
         press();
         CHECK(dogfight_take_menu() && !dogfight_take_menu());

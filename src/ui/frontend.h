@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../runtime/flight_bindings.h"
 #include "../runtime/stats.h"
 #include "frontend_settings.h"
 #include "splash_video.h"
@@ -27,7 +28,7 @@ public:
     // DisplayChanged: MODE or RESOLUTION, applied to the window at once.
     // Restart: RESTART NOW (app.cpp saves, closes and starts the game again)
     enum class Action { None, StartArcade, Resume, Quit, DisplayChanged, SettingsChanged,
-                        QuitToMenu, StartDebug, Restart, CancelPlay, StartDogfight, KeysChanged };
+                        QuitToMenu, StartDebug, Restart, CancelPlay, StartDogfight, KeysChanged, FlightChanged };
 
     bool init(const std::string& font_dir);
     void shutdown();
@@ -41,7 +42,9 @@ public:
     void open_splash();
     bool splash() const { return screen_ == Screen::Splash; }
     // The menu is over the frozen game (pause and its settings)
-    bool over_game() const { return screen_ == Screen::Pause || ((screen_ == Screen::Options || screen_ == Screen::Keys) && options_from_pause_); }
+    bool over_game() const {
+        return screen_ == Screen::Pause || ((screen_ == Screen::Options || screen_ == Screen::Keys) && (options_from_pause_ || options_from_dogfight_));
+    }
 
     // Window input; true when the menu used it
     bool key(int vk);
@@ -84,8 +87,21 @@ public:
     // Waiting for a key or button: app.cpp hands it what else was pressed (a
     // joystick's button, the mouse's middle, 4 or 5: keys::Listener), the
     // keyboard's come through key(). The pads' menu keys wait meanwhile
-    bool listening_keys() const { return screen_ == Screen::Keys && keys_listen_; }
+    bool listening_keys() const { return (screen_ == Screen::Keys && keys_listen_) || listening_flight(); }
     void heard_input(int code);
+
+    // OPTIONS > CONTROLS > DOGFIGHT - FLIGHT and DOGFIGHT - BUTTONS
+    // (frontend_flight.cpp): DOGFIGHT's own axes and buttons (flight_bindings.h).
+    // app.cpp fills `flight` from save/dogfight_controls.ini and saves it on
+    // FlightChanged, and hands over the joysticks with their axes as they are
+    // (Gamepads::devices) every refresh: SET CONTROL listens to them, the
+    // panel shows what they give
+    flight::Bindings flight;
+    void flight_devices(const std::vector<flight::Device>& all);
+    bool listening_flight() const { return screen_ == Screen::Options && fly_listen_ >= 0; }
+    // DOGFIGHT's menu's CONTROLS: the settings over it, at its first row of
+    // DOGFIGHT's own; back (Esc) returns to it (Action::Resume)
+    void open_dogfight_controls();
 
     // RECORDS screen (runtime/stats.h): the window keeps this copy up to date while it is open
     StatsView records;
@@ -104,7 +120,12 @@ private:
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
         OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
         OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS, OPT_PROMPTS, OPT_GUN_BORDER,
+        // DOGFIGHT's own axes and buttons (frontend_flight.cpp), in flight_bindings.h's order: axes, then buttons
+        OPT_FLY_PITCH, OPT_FLY_ROLL, OPT_FLY_YAW, OPT_FLY_THROTTLE, OPT_FLY_FIRE, OPT_FLY_LOCK, OPT_FLY_VIEW, OPT_FLY_BRAKE,
+        OPT_FLY_SETUP, OPT_FLY_RESET,
     };
+    static bool fly_row(Id id) { return id >= OPT_FLY_PITCH && id <= OPT_FLY_RESET; }
+    static bool fly_axis_row(Id id) { return id >= OPT_FLY_PITCH && id <= OPT_FLY_THROTTLE; }
     struct Item {
         Id id;
         std::wstring label, value, hint;
@@ -229,6 +250,31 @@ private:
     void drop_pick(int i);
     bool drop_key(int vk);
     void draw_drop();
+
+    // DOGFIGHT's rows (frontend_flight.cpp): their entries in items(); what a
+    // key does on one (true: taken); SET CONTROL listening to one control
+    // (fly_listen_: 0..3 an axis, 4..7 a button; -1 none), FLIGHT SETUP going
+    // through all of them; the panel's LIVE bars; the window over the page
+    void flight_items(std::vector<Item>& all) const;
+    bool flight_key(const Item& it, int vk);
+    void flight_activate(const Item& it, int dir);
+    void flight_listen(int control, bool setup);
+    void flight_take_axis(const flight::AxisBinding& b);
+    void flight_take_button(int code);
+    void flight_heard(int code);   // (a joystick's button or a mouse button, while a button's row listens)
+    void flight_next();   // the setup's next control, or done
+    void draw_flight_live(int x0, int x1, int y, int bottom);
+    void draw_flight_listen();
+    std::vector<flight::Device> fly_devices_;
+    flight::AxisListener fly_axis_listener_;
+    int fly_listen_ = -1;
+    bool fly_setup_ = false;
+    double fly_listen_at_ = 0;
+    bool fly_listening_axes_ = false;   // (the axis listener started: after the settle)
+    float fly_progress_ = 0;
+    std::wstring fly_moving_, fly_note_;
+    float fly_live_[flight::AXES] = {};   // (as last drawn: drawn again when they move)
+    bool options_from_dogfight_ = false;  // the settings over DOGFIGHT's menu (its CONTROLS)
 
     // KEYS (frontend_keys.cpp): the chosen row (KEY_ACTIONS: BACK) and column,
     // waiting for the key or button since when, what just happened ("" nothing)

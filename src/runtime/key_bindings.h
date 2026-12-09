@@ -29,6 +29,8 @@ bool save(const char* path, const Table& table);
 // Whether one of an action's inputs is held: a key (GetAsyncKeyState) or a
 // button of one of `sticks` (Gamepads::joysticks)
 bool held(const Table& table, int action, const std::vector<nico::Joystick>& sticks);
+// ... and one input by itself (DOGFIGHT's own buttons, flight_bindings.h)
+bool code_held(int code, const std::vector<nico::Joystick>& sticks);
 
 // What the KEYS page hears while it waits for a key, besides the keyboard
 // (Frontend::key): a joystick's button or the mouse's middle, 4 or 5 button

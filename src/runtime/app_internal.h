@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "flight_bindings.h"
 #include "gamepad.h"
 #include "key_bindings.h"
 #include "options.h"
@@ -30,6 +31,7 @@ extern bool g_block_buttons;   // after a menu closes: buttons ignored until rel
 extern bool g_pointer_sight;   // the game's sight goes where the mouse / light gun points
 extern Gamepads g_pads;
 extern keys::Table g_keys;     // OPTIONS > GUNS > KEYS (key_bindings.h)
+extern flight::Bindings g_flight;   // OPTIONS > CONTROLS > DOGFIGHT: its own axes and buttons (flight_bindings.h)
 extern GamepadSettings g_pad_settings;
 void poll_keyboard_mouse(HWND hwnd);
 bool poll_gamepads(HWND hwnd);   // true: a pad asked for the pause menu

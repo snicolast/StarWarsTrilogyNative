@@ -18,7 +18,10 @@
 // other joysticks SDL does not know as a gamepad) are opened as plain
 // joysticks: their stick is the lever itself (absolute, as on the cabinet's
 // yoke), first button fire, second the other trigger, third EVENT, fourth
-// coin (BACK), fifth START; the hat and the stick move in the menus
+// coin (BACK), fifth START; the hat and the stick move in the menus.
+// A throttle that is a USB device of its own (SDL's THROTTLE joysticks) is
+// opened too, but plays nothing by itself: only DOGFIGHT's own axes and
+// buttons (flight_bindings.h) and KEYS read it
 #pragma once
 #include <cstdint>
 #include <string>
@@ -26,6 +29,7 @@
 #include <vector>
 
 #include "controls.h"   // NicoEngine's nico::Joystick (its frame/)
+#include "flight_bindings.h"
 
 struct SDL_Gamepad;
 struct SDL_Joystick;
@@ -70,6 +74,7 @@ struct PadState {
     float fly_dpad[2] = {};    // ... and its own menus (MENU, initials, records): the d-pad or a flight stick's hat, -1..1 (x right, y down)
     bool fly_lock = false;   // DOGFIGHT's target lock: X; a flight stick's second button
     bool has_throttle = false;
+    bool joystick = false;   // a flight stick or other plain joystick, not a gamepad
 };
 
 class Gamepads {
@@ -108,11 +113,15 @@ public:
     // The pad whose button was pressed last (the first connected until one
     // is; -1 none), for BUTTON PROMPTS: which pad's buttons the menus draw
     int last_used() const;
+    // Every pad and joystick (a throttle of its own too) with its raw axes,
+    // in the order of joysticks(), for DOGFIGHT's own axes (flight_bindings.h)
+    const std::vector<flight::Device>& devices() const { return devices_; }
 
 private:
     struct Slot {
         SDL_Gamepad* pad = nullptr;
         SDL_Joystick* joy = nullptr;   // a flight stick or other joystick that is no gamepad (pad null)
+        bool aux = false;              // a throttle of its own: read as a device (devices(), joysticks()), not a pad
         uint32_t id = 0;
         bool nintendo = false;   // A on the right: accept and back swap
         bool trigger_motors = false;   // SDL can drive the motors in its triggers
@@ -153,6 +162,7 @@ private:
     PadState state_[MAX];
     std::vector<PadKey> keys_;
     std::vector<nico::Joystick> joysticks_;
+    std::vector<flight::Device> devices_;
     uint32_t joystick_ids_[MAX] = {};   // each one's slot id, as joysticks_
     uint32_t last_used_id_ = 0;        // last_used's slot id (0: none yet)
     std::vector<AimTarget> targets_;

@@ -132,8 +132,9 @@ void Gamepads::open(uint32_t id) {
 // drums and dance mats are left alone
 void Gamepads::open_joystick(uint32_t id) {
     if (slot_of(id) >= 0 || (SDL_IsGamepad(id) && !flight_stick(id))) return;
+    const bool throttle = SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_THROTTLE;   // (for DOGFIGHT's own axes only)
     switch (SDL_GetJoystickTypeForID(id)) {
-    case SDL_JOYSTICK_TYPE_WHEEL: case SDL_JOYSTICK_TYPE_THROTTLE: case SDL_JOYSTICK_TYPE_GUITAR:
+    case SDL_JOYSTICK_TYPE_WHEEL: case SDL_JOYSTICK_TYPE_GUITAR:
     case SDL_JOYSTICK_TYPE_DRUM_KIT: case SDL_JOYSTICK_TYPE_DANCE_PAD: return;
     default: break;
     }
@@ -141,7 +142,7 @@ void Gamepads::open_joystick(uint32_t id) {
     if (i < 0) return;
     SDL_Joystick* j = SDL_OpenJoystick(id);
     if (!j) return;
-    if (SDL_GetNumJoystickAxes(j) < 2 || SDL_GetNumJoystickButtons(j) < 1) {
+    if (SDL_GetNumJoystickAxes(j) < (throttle ? 1 : 2) || (!throttle && SDL_GetNumJoystickButtons(j) < 1)) {
         SDL_CloseJoystick(j);
         return;
     }
@@ -149,15 +150,17 @@ void Gamepads::open_joystick(uint32_t id) {
     s = Slot{};
     s.joy = j;
     s.id = id;
+    s.aux = throttle;
     PadState& st = state_[i];
     float x = st.aim_x, y = st.aim_y;
     st = PadState{};
     st.aim_x = x, st.aim_y = y;
-    st.connected = true;
+    st.connected = !throttle;   // (a throttle of its own plays nothing by itself: not a pad)
+    st.joystick = true;
     const char* name = SDL_GetJoystickName(j);
     st.name = name ? name : "Joystick";
     changed_ = true;
-    printf("[gamepad] %d: %s (joystick: %d axes, %d buttons, %d hats)\n", i + 1, st.name.c_str(),
+    printf("[gamepad] %d: %s (%s: %d axes, %d buttons, %d hats)\n", i + 1, st.name.c_str(), throttle ? "throttle" : "joystick",
            SDL_GetNumJoystickAxes(j), SDL_GetNumJoystickButtons(j), SDL_GetNumJoystickHats(j));
 }
 
@@ -259,6 +262,7 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
         Slot& s = slot_[i];
         PadState& st = state_[i];
         st.aimed = st.start = st.back = false;
+        if (s.joy && s.aux) continue;   // (a throttle of its own: read_joysticks only)
         if (s.joy) poll_joystick(s, st, set, focused, menu);
         if (!s.pad) continue;
         SDL_Gamepad* p = s.pad;
@@ -382,6 +386,7 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
 // SDL's numbers (a pad's raw ones, not its gamepad buttons)
 void Gamepads::read_joysticks(bool focused) {
     std::vector<nico::Joystick> all;
+    std::vector<flight::Device> devices;
     uint32_t ids[MAX] = {};
     for (int i = 0; i < MAX; i++) {
         const Slot& s = slot_[i];
@@ -402,10 +407,19 @@ void Gamepads::read_joysticks(bool focused) {
             if (stick.down[size_t(b)] && (!was || size_t(b) >= was->down.size() || !was->down[size_t(b)])) stick.pressed.push_back(b);
         }
         if (!stick.pressed.empty() && s.pad) last_used_id_ = s.id;   // (a pad, not a flight stick: BUTTON PROMPTS)
+        // ... and its axes as they are, for DOGFIGHT's own axes
+        flight::Device dev;
+        dev.name = stick.name, dev.vendor = stick.vendor, dev.product = stick.product;
+        dev.slot = i, dev.pad = s.pad != nullptr, dev.joystick = s.pad == nullptr;
+        const int axes = std::max(0, SDL_GetNumJoystickAxes(j));
+        dev.axes.assign(size_t(axes), 0.0f);
+        for (int a = 0; a < axes && focused; a++) dev.axes[size_t(a)] = std::max(-1.0f, float(SDL_GetJoystickAxis(j, a)) / 32767.0f);
+        devices.push_back(std::move(dev));
         ids[all.size()] = s.id;
         all.push_back(std::move(stick));
     }
     joysticks_ = std::move(all);
+    devices_ = std::move(devices);
     std::copy(std::begin(ids), std::end(ids), std::begin(joystick_ids_));
 }
 

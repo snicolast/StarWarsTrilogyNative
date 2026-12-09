@@ -82,6 +82,13 @@ bool held(const Table& table, int action, const std::vector<nico::Joystick>& sti
     return false;
 }
 
+bool code_held(int code, const std::vector<nico::Joystick>& sticks) {
+    if (code <= 0) return false;
+    const Sticks devices(sticks);
+    auto key = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    return nico::input_held(code, key, &devices, nullptr);
+}
+
 int Listener::hear(const std::vector<nico::Joystick>& sticks) {
     int heard = 0;
     // A joystick's button, by the device's name ("BUTTON 9 @ GUN4IR Pro Micro"), as NicoEngine's InputListener
