@@ -39,6 +39,7 @@
 #include "../ui/achievement_toast.h"
 #include "../ui/frontend.h"
 #include "../ui/menu_music.h"
+#include "settings.h"   // NicoEngine's pad_style (its frame/): BUTTON PROMPTS
 #include "../dogfight/dogfight.h"
 #include "../video/native_images.h"
 #include "../video/r3d_catalog.h"
@@ -504,6 +505,10 @@ int main(int argc, char** argv) {
 
     // PC front end: main menu at launch, pause menu on Esc
     Frontend frontend;
+    // OPTIONS > GUNS > KEYS: the player's own keys and buttons (key_bindings.h), in save/controls.ini
+    static_assert(sizeof(frontend.keys) == sizeof(g_keys), "KEYS: the menu's table is the game's");
+    keys::load("save/controls.ini", g_keys);
+    std::memcpy(frontend.keys, g_keys, sizeof(g_keys));
     // The menus are being driven with a gamepad: no mouse pointer until the mouse moves
     bool pad_in_menu = false;
     UiOverlay ui;
@@ -562,6 +567,7 @@ int main(int argc, char** argv) {
         }
         printf("[display] %zu resolutions\n", frontend.resolutions.size());
         presenter.set_vsync(s.vsync);
+        presenter.set_gun_border(s.gun_border / 100.0f);   // WHITE BORDER, over everything the window shows
         if (s.display_mode != 0 || (s.res_w > 0 && s.res_h > 0)) {
             // (already in it since the window opened, unless the resolution was corrected above)
             if (s.display_mode != launch_mode || s.res_w != launch_w || s.res_h != launch_h)
@@ -622,7 +628,7 @@ int main(int argc, char** argv) {
         FrontendSettings pc = frontend.other;   // with EXPERIENCE as it is now
         pc.experience = s.experience;
         pc.telemetry = s.telemetry;   // keys of the whole game
-        pc.gun_outputs = s.gun_outputs;
+        pc.gun_outputs = s.gun_outputs, pc.gun_border = s.gun_border;
         FrontendSettings::save("save/settings.ini", pc, s);
     };
     // GUN OUTPUTS (gun_outputs.h): the server for the light guns' force-feedback
@@ -943,6 +949,10 @@ int main(int argc, char** argv) {
                     save_settings();
                     frontend.invalidate();
                     break;
+                case Frontend::Action::KeysChanged:   // KEYS: at once, and kept
+                    std::memcpy(g_keys, frontend.keys, sizeof(g_keys));
+                    if (!keys::save("save/controls.ini", g_keys)) printf("[keys] could not write save/controls.ini\n");
+                    break;
                 case Frontend::Action::SettingsChanged: {   // applied as at launch
                     const bool was_interp = g_opt.interp, was_outputs = g_opt.gun_outputs;
                     live_options_from_settings(g_opt, s);
@@ -956,6 +966,7 @@ int main(int argc, char** argv) {
                     }
                     apply_control_settings(s);
                     presenter.set_vsync(s.vsync);
+                    presenter.set_gun_border(s.gun_border / 100.0f);
                     save_settings();
                     break;
                 }
@@ -1059,9 +1070,24 @@ int main(int argc, char** argv) {
             frontend.gyro_pad = gyro;
             frontend.invalidate();
         }
+        {   // BUTTON PROMPTS: a pad's buttons named and drawn as the pad last pressed has them (or as chosen)
+            const int last = g_pads.last_used();
+            const nico::PadStyle style = nico::pad_style_of(frontend.settings.button_prompts, last >= 0 && g_pads.pad(last).playstation);
+            if (style != nico::pad_style()) {
+                nico::set_pad_style(style);
+                frontend.invalidate();   // the key help: the other pad's buttons
+            }
+        }
+        const bool keys_listening = frontend.listening_keys();
+        {   // KEYS waiting for a key or button: a joystick's or the mouse's (the keyboard's come as keys)
+            static keys::Listener listener;   // (asked every refresh: it keeps what is held)
+            const int heard = listener.hear(g_pads.joysticks());
+            if (heard && frontend.listening_keys()) frontend.heard_input(heard);
+        }
         for (PadKey k : g_pads.take_keys()) {   // the menus, as keys (START resumes from the pause menu)
             static const int VK[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, 'Q', 'E', 'G'};
             bool resume = frontend.screen() == Frontend::Screen::Pause;
+            if (keys_listening) continue;   // a pad's button is heard as itself, not as the menu's key (nor the one just heard)
             if (frontend.active()) {
                 frontend.key(k == PadKey::Start ? (resume ? VK_ESCAPE : VK_RETURN) : VK[int(k)]);
                 pad_in_menu = true;

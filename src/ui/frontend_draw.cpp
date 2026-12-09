@@ -10,6 +10,7 @@
 
 #include "frontend.h"
 #include "frontend_style.h"
+#include "settings.h"   // NicoEngine's pad_style, pad_input_name (its frame/): BUTTON PROMPTS
 
 using namespace frontend_style;
 
@@ -277,14 +278,48 @@ void Frontend::sprite(const Picture& p, int x0, int y0, int w, int h) {
         }
 }
 
+namespace {
+// A button of the key help, named as on an Xbox pad: the pad's input in that place (-1: none)
+int pad_input(const std::wstring& button) {
+    static const struct { const wchar_t* name; int input; } BUTTONS[] = {
+        {L"A", nico::Pad::South}, {L"B", nico::Pad::East}, {L"X", nico::Pad::West}, {L"Y", nico::Pad::North},
+        {L"LB", nico::Pad::LeftShoulder}, {L"RB", nico::Pad::RightShoulder}, {L"LT", nico::Pad::LeftTrigger},
+        {L"RT", nico::Pad::RightTrigger}, {L"LS", nico::Pad::LeftStick}, {L"RS", nico::Pad::RightStick},
+        {L"VIEW", nico::Pad::Back}, {L"MENU", nico::Pad::Start}};
+    for (const auto& b : BUTTONS)
+        if (button == b.name) return b.input;
+    return -1;
+}
+}  // namespace
+
+// The pads' buttons' pictures (BUTTON PROMPTS, NicoEngine's pad_style): an
+// Xbox pad's in res/pad (Nico HD Packs), a PlayStation pad's in res/pad/ps
+// (NicoEngine's res/pad/ps, copied there by the build)
 const Frontend::Picture& Frontend::pad_icon(const std::wstring& button) {
-    auto it = pad_icons_.find(button);
+    static const struct { const wchar_t *xbox, *ps; } PS[] = {
+        {L"a", L"cross"}, {L"b", L"circle"}, {L"x", L"square"}, {L"y", L"triangle"}, {L"lb", L"l1"}, {L"rb", L"r1"},
+        {L"lt", L"l2"}, {L"rt", L"r2"}, {L"ls", L"l3"}, {L"rs", L"r3"}, {L"menu", L"options"}, {L"view", L"share"}};
+    const bool ps = nico::pad_style() == nico::PadStyle::PlayStation;
+    const std::wstring key = button + (ps ? L" ps" : L"");
+    auto it = pad_icons_.find(key);
     if (it != pad_icons_.end()) return it->second;
     std::wstring name = button;
     for (wchar_t& c : name) c = towlower(c);
-    Picture& p = pad_icons_[button];
-    load_image(L"res/pad/" + name + L".png", p.px, p.w, p.h);
+    std::wstring path = L"res/pad/" + name + L".png";
+    if (ps)
+        for (const auto& m : PS)
+            if (name == m.xbox) path = std::wstring(L"res/pad/ps/") + m.ps + L".png";
+    Picture& p = pad_icons_[key];
+    load_image(path, p.px, p.w, p.h);
     return p;
+}
+
+std::wstring Frontend::pad_name(const std::wstring& button) const {
+    const int input = pad_input(button);
+    if (input < 0) return button;
+    std::wstring out;
+    for (char c : nico::pad_input_name(input)) out += wchar_t(std::towupper(static_cast<unsigned char>(c)));
+    return out;
 }
 
 namespace {
@@ -299,8 +334,8 @@ void Frontend::prompt(int& x, int y, int h, const wchar_t* pad_button, const wch
         sprite(icon, x, y, iw, h);
         x += iw + U(10);
     } else if (pad_prompts && pad_button) {   // no picture: a coloured disc or a grey pill with its name
-        std::wstring b = pad_button;
-        uint32_t c = b == L"A" ? PAD_A : b == L"B" ? PAD_B : b == L"Y" ? PAD_Y : b == L"X" ? PAD_X : KEYCAP;
+        const std::wstring at = pad_button, b = pad_name(at);
+        uint32_t c = at == L"A" ? PAD_A : at == L"B" ? PAD_B : at == L"Y" ? PAD_Y : at == L"X" ? PAD_X : KEYCAP;
         int bw = std::max(h, measure(MONO, U(17), b) + U(20));
         pill(x, y, x + bw, y + h, c, 1);
         text(MONO, U(17), b, x + bw / 2, y + h / 2 - U(9), 1, {0x111111, 0x111111});
@@ -320,7 +355,7 @@ int Frontend::prompt_width(int h, const wchar_t* pad_button, const wchar_t* key,
     int wd = 0;
     const Picture* icon = pad_prompts && pad_button ? &pad_icon(pad_button) : nullptr;
     if (icon && icon->w > 0) wd = h * icon->w / icon->h + U(10);
-    else if (icon) wd = std::max(h, measure(MONO, U(17), pad_button) + U(20)) + U(10);
+    else if (icon) wd = std::max(h, measure(MONO, U(17), pad_name(pad_button)) + U(20)) + U(10);
     else if (key) wd = std::max(h, measure(MONO, U(17), key) + U(22)) + U(10);
     if (what && *what) wd += measure(ITEM, U(21), what) + U(40);
     return wd;

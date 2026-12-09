@@ -1,41 +1,45 @@
-"""Moves the game to another commit of NicoEngine, which its module for the engine is made with.
+"""Moves the game to another commit of NicoEngine, whose code it shares (the
+controls' names, controls.ini) and its module for the engine is made with.
 
-The commit is written in third_party/nicoengine.txt, with the URL of that
-commit's archive and its SHA256 (docs/NICOENGINE.md). CMake downloads it
-itself; build.bat and NicoLauncher do not, so that a download that fails
-only leaves the module out.
+The commit is written in two places that must agree: third_party/deps.txt
+(build.bat and CMakeLists.txt) and hub.toml (NicoLauncher), each with the URL
+of that commit's archive and its SHA256.
 
-    python tools/pin_engine.py <commit>     download that commit's archive and write it
-    python tools/pin_engine.py --check      only check the line is whole (no download)
+    python tools/pin_engine.py <commit>     download that commit's archive and write both
+    python tools/pin_engine.py --check      only check that the two agree (no download)
 
 <commit>: the whole 40 characters, of a commit already on GitHub.
 """
 import hashlib
 import re
 import sys
+import tomllib
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = ROOT / "third_party" / "nicoengine.txt"
+DEPS = ROOT / "third_party" / "deps.txt"
+HUB = ROOT / "hub.toml"
 REPO = "snicolast/NicoEngine"
 LINE = re.compile(r"^NicoEngine[ \t]+(\S+)[ \t]+(\S+)[ \t]+([0-9a-f]{64})[ \t]*$", re.M)
+BLOCK = re.compile(r'(\[\[fetch\]\]\nname = "NicoEngine"\n)url = "[^"]*"\nsha256 = "[^"]*"\nto = "[^"]*"\n')
 
 
 def check():
-    m = LINE.search(PIN.read_text(encoding="utf-8"))
+    m = LINE.search(DEPS.read_text(encoding="utf-8"))
     if not m:
-        print("error: third_party/nicoengine.txt has no NicoEngine line")
+        print("error: third_party/deps.txt has no NicoEngine line")
         return 1
     file, url, sha = m.groups()
-    commit = re.fullmatch(rf"https://github\.com/{REPO}/archive/([0-9a-f]{{40}})\.zip", url)
-    if not commit or file != f"NicoEngine-{commit.group(1)}.zip":
-        print("error: third_party/nicoengine.txt: the file and the URL are not of one commit's archive")
+    fetch = [f for f in tomllib.loads(HUB.read_text(encoding="utf-8")).get("fetch", []) if f.get("name") == "NicoEngine"]
+    want = {"url": url, "sha256": sha, "to": f"third_party/downloads/{file}"}
+    if len(fetch) != 1 or any(fetch[0].get(k) != v for k, v in want.items()):
+        print("error: hub.toml's NicoEngine is not third_party/deps.txt's (python tools/pin_engine.py <commit> writes both)")
         return 1
     if sha == "0" * 64:
         print("error: NicoEngine's SHA256 is not filled in (python tools/pin_engine.py <commit>)")
         return 1
-    print(f"NicoEngine: {url}")
+    print(f"NicoEngine: {url}, the same in deps.txt and hub.toml")
     return 0
 
 
@@ -46,12 +50,16 @@ def pin(commit):
     url = f"https://github.com/{REPO}/archive/{commit}.zip"
     with urllib.request.urlopen(url, timeout=120) as r:
         sha = hashlib.sha256(r.read()).hexdigest()
-    text = PIN.read_text(encoding="utf-8")
-    if not LINE.search(text):
-        print("error: no NicoEngine line in third_party/nicoengine.txt")
+    file = f"NicoEngine-{commit}.zip"
+    deps = DEPS.read_text(encoding="utf-8")
+    hub = HUB.read_text(encoding="utf-8")
+    if not LINE.search(deps) or not BLOCK.search(hub):
+        print("error: no NicoEngine line in third_party/deps.txt, or no such [[fetch]] in hub.toml")
         return 1
-    PIN.write_text(LINE.sub(f"NicoEngine NicoEngine-{commit}.zip {url} {sha}", text), encoding="utf-8", newline="\n")
-    print(f"NicoEngine at {commit} (SHA256 {sha}): third_party/nicoengine.txt written")
+    DEPS.write_text(LINE.sub(f"NicoEngine {file} {url} {sha}", deps), encoding="utf-8", newline="\n")
+    HUB.write_text(BLOCK.sub(rf'\g<1>url = "{url}"\nsha256 = "{sha}"\nto = "third_party/downloads/{file}"\n', hub),
+                   encoding="utf-8", newline="\n")
+    print(f"NicoEngine at {commit} (SHA256 {sha}): third_party/deps.txt and hub.toml written")
     return 0
 
 

@@ -14,6 +14,8 @@
 #include "../dogfight/dogfight.h"
 #include "gamepad.h"
 #include "inputs.h"
+#include "key_bindings.h"
+#include "settings.h"   // NicoEngine's pad_style (its frame/): BUTTON PROMPTS
 #include "options.h"
 #include "mouse_confine.h"
 #include "runtime.h"
@@ -28,6 +30,7 @@
 // Keyboard and mouse (only while the window is active):
 //   5 = coin, 1 = start, mouse = the lever (left button fires, right is the
 //   second trigger), 6 / 2 = the second coin slot and start, F2 = test, F3 = service
+keys::Table g_keys = {};      // OPTIONS > GUNS > KEYS (save/controls.ini, app.cpp): besides the keys below
 bool g_menu_open = false;     // a menu has the controls
 bool g_block_buttons = false; // after a menu closes: buttons ignored until released
 static int g_p1_pad = -1;            // the gamepad aiming for player 1; -1: the mouse (whichever moved last)
@@ -99,6 +102,15 @@ void poll_keyboard_mouse(HWND hwnd) {
     if (kx || ky) set_player_aim(0, 0.5f + 0.5f * kx, 0.5f + 0.5f * ky);
     if (down(VK_SPACE)) p1.trigger = true;
     if (down(VK_CONTROL)) p1.offscreen = true;
+    // The player's own keys and buttons (KEYS): a joystick's, the pads', the keyboard's
+    {
+        const std::vector<nico::Joystick>& sticks = g_pads.joysticks();
+        if (keys::held(g_keys, keys::COIN, sticks)) p1.coin = true;   // (atomic: no |=)
+        if (keys::held(g_keys, keys::START, sticks)) p1.start = true;
+        if (keys::held(g_keys, keys::EVENT, sticks)) p1.event = true;
+        if (keys::held(g_keys, keys::FIRE, sticks)) p1.trigger = true;
+        if (keys::held(g_keys, keys::FIRE2, sticks)) p1.offscreen = true;
+    }
     if (g_block_buttons) {   // the click that closed the menu does not fire
         bool held = false;
         for (PlayerInputs& pl : g_inputs.p) held |= pl.trigger || pl.offscreen;
@@ -554,7 +566,7 @@ static void dogfight_controls(bool focused) {
     if (pad_touched) c.pad = true;
     else if (keys_touched) c.pad = false;
     if (last_pad < 0) c.pad = false;   // (no pad at all)
-    c.playstation = last_pad >= 0 && g_pads.pad(last_pad).playstation;
+    c.playstation = nico::pad_style() == nico::PadStyle::PlayStation;   // (BUTTON PROMPTS, app.cpp)
     c.nav_x = std::clamp(nav_x, -1.0f, 1.0f), c.nav_y = std::clamp(nav_y, -1.0f, 1.0f);
     c.accept = accept;
     c.back = back;

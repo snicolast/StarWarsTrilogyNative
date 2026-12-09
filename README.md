@@ -143,7 +143,7 @@ Entirely optional: it supports the work on this project, not the game, which bel
 The code in this repository is under the [MIT License, with additional terms](LICENSE). The libraries and fonts in
 `third_party/` keep their own licenses. The port's own art (the menus' pictures and the gamepad
 button pictures) is in [Nico HD Packs](https://github.com/snicolast/nicohdpacks), downloaded when the game is built; the
-button pictures are [Controller Input Icons](https://opengameart.org/content/controller-input-icons) by ElDuderino (CC0). DOGFIGHT's cockpit (`models/cockpit`) is "X-Wing Cockpit Version 3" by MichaelEGA, from the
+button pictures are [Controller Input Icons](https://opengameart.org/content/controller-input-icons) by ElDuderino (CC0), and a PlayStation pad's are drawn from them in [NicoEngine](https://github.com/snicolast/NicoEngine). DOGFIGHT's cockpit (`models/cockpit`) is "X-Wing Cockpit Version 3" by MichaelEGA, from the
 [Open Galaxy](https://github.com/MichaelEGA/Open-Galaxy) project ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), converted for this game. The game itself (ROM, code, data, music and voices) is
 not included and stays the property of its owners: you need your own copy of `swtrilgy.zip`.
 

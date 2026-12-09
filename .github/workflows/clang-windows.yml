@@ -52,7 +52,7 @@ jobs:
         run: ctest --test-dir build\cmake --output-on-failure
       # The game's module for NicoEngine (docs/NICOENGINE.md), with a stand-in
       # in the place of the recompiled program, which is made from the ROM:
-      # it builds from the engine's commit in third_party/nicoengine.txt, and gives
+      # it builds from the engine's commit in third_party/deps.txt, and gives
       # the engine its one name
       - name: The module for NicoEngine, with a stand-in program
         shell: pwsh
