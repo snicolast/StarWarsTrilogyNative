@@ -504,7 +504,7 @@ int main(int argc, char** argv) {
 
     // PC front end: main menu at launch, pause menu on Esc
     Frontend frontend;
-    // OPTIONS > CONTROLS > KEYS: the player's own keys and buttons (key_bindings.h), in save/controls.ini
+    // OPTIONS > GUNS > KEYS: the player's own keys and buttons (key_bindings.h), in save/controls.ini
     static_assert(sizeof(frontend.keys) == sizeof(g_keys), "KEYS: the menu's table is the game's");
     keys::load("save/controls.ini", g_keys);
     std::memcpy(frontend.keys, g_keys, sizeof(g_keys));

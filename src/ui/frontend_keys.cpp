@@ -1,4 +1,4 @@
-// OPTIONS > CONTROLS > KEYS: the player's own keys and buttons for the
+// OPTIONS > GUNS > KEYS: the player's own keys and buttons for the
 // cabinet's COIN, START, EVENT and the two triggers, two for each, besides
 // the ones that always work (5, 1, E, Space, Ctrl, the mouse, the pads).
 // Each is a key of the keyboard, a joystick's button (a coin / EVENT USB
@@ -175,7 +175,7 @@ void Frontend::draw_keys(bool over_game) {
     text(TITLE, U(80), L"KEYS", mx, U(34), 0, {0xFFFFFF, 0xE2EAF4, 0, 0, 1, U(3)});
     fill(mx + U(2), U(134), mx + U(74), U(139), SABER, 1);
     fill(mx + U(2), U(134), mx + U(74), U(134) + std::max(1, U(1)), BLADE, 0.8f);
-    text(ROW_MEDIUM, U(24), std::wstring(over_game ? L"Pause  ›  Settings" : L"Main menu  ›  Options") + L"  ›  Controls  ›  Keys",
+    text(ROW_MEDIUM, U(24), std::wstring(over_game ? L"Pause  ›  Settings" : L"Main menu  ›  Options") + L"  ›  Guns  ›  Keys",
          mx + U(92), U(120), 0, {PAGE_DIM, PAGE_DIM});
 
     const int list0 = mx, list1 = std::min(w - mx, list0 + U(1280));

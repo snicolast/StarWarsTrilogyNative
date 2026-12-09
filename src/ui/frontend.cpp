@@ -168,7 +168,7 @@ void Frontend::shutdown() {
 
 // ---- Menu contents and navigation ----
 
-const wchar_t* const Frontend::TAB_NAMES[Frontend::TAB_COUNT] = {L"EXPERIENCE", L"DISPLAY", L"GRAPHICS", L"AUDIO", L"CONTROLS"};
+const wchar_t* const Frontend::TAB_NAMES[Frontend::TAB_COUNT] = {L"EXPERIENCE", L"DISPLAY", L"GRAPHICS", L"AUDIO", L"CONTROLS", L"GUNS"};
 
 // Every settings option: its section, within the section the order shown, and
 // the heading of each group of rows (on its first one). This is the one place
@@ -186,17 +186,22 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_EXPLOSIONS, GRAPHICS_TAB, L"EFFECTS"},
     {OPT_VOLUME, AUDIO_TAB, L"VOLUME"}, {OPT_MUSIC, AUDIO_TAB}, {OPT_MENU_MUSIC, AUDIO_TAB},
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_REAR, AUDIO_TAB}, {OPT_SAMPLES, AUDIO_TAB},
-    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"}, {OPT_KEYS, CONTROLS_TAB},
-    {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"}, {OPT_POINTER, CONTROLS_TAB},
+    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
+    {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"},
     {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB},
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
-    {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB}, {OPT_GUN_OUTPUTS, CONTROLS_TAB},
+    {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB},
     {OPT_DUEL_INVERT, CONTROLS_TAB, L"DUELS"},
+    // (as The Lost World's GUNS)
+    {OPT_POINTER, GUNS_TAB, L"MICE AND GUNS"},
+    {OPT_KEYS, GUNS_TAB, L"KEYS AND BUTTONS"},
+    {OPT_GUN_OUTPUTS, GUNS_TAB, L"RECOIL"},
 };
 
 // Under each section's name in the column at the left
 static const wchar_t* const TAB_ABOUT[] = {L"PC edition or the arcade as it was", L"Screen, smoothing, picture", L"Lighting, ray tracing, effects",
-                                           L"Volume, speakers, sound", L"Mouse, light gun, gamepad"};
+                                           L"Volume, speakers, sound", L"Gamepad, gyro, rumble, duels",
+                                           L"Mouse, light gun, keys, recoil"};
 
 const wchar_t* Frontend::group_of(Id id) {
     for (const OptionTab& o : OPTION_TABS)
@@ -719,7 +724,7 @@ void Frontend::back() {
     case Screen::Records: open(Screen::Main); selected_ = index_of(RECORDS); break;
     case Screen::Keys:   // back to its row
         open(Screen::Options);
-        tab_ = CONTROLS_TAB;
+        tab_ = GUNS_TAB;
         selected_ = std::max(1, index_of(OPT_KEYS));
         break;
     case Screen::Dogfight: open(Screen::Play); selected_ = index_of(DOGFIGHT); break;

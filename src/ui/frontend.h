@@ -75,7 +75,7 @@ public:
     // BACK, the right button) gives it up (Action::CancelPlay, app.cpp)
     bool starting = false;
 
-    // OPTIONS > CONTROLS > KEYS (frontend_keys.cpp): the player's own keys and
+    // OPTIONS > GUNS > KEYS (frontend_keys.cpp): the player's own keys and
     // buttons for COIN, START, EVENT, FIRE and SECOND TRIGGER, two each
     // (key_bindings.h's table: NicoEngine's input codes, 0 none). app.cpp
     // fills it from save/controls.ini and saves it on KeysChanged
@@ -276,8 +276,8 @@ private:
     std::vector<ValueArea> values_;
     bool wrap_ = false;
     // The settings' sections (OPTION_TABS in frontend.cpp says where each option goes)
-    enum { EXPERIENCE_TAB, DISPLAY_TAB, GRAPHICS_TAB, AUDIO_TAB, CONTROLS_TAB };
-    static constexpr int TAB_COUNT = 5;
+    enum { EXPERIENCE_TAB, DISPLAY_TAB, GRAPHICS_TAB, AUDIO_TAB, CONTROLS_TAB, GUNS_TAB };
+    static constexpr int TAB_COUNT = 6;
     static const wchar_t* const TAB_NAMES[TAB_COUNT];
     struct OptionTab {
         Id id;

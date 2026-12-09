@@ -29,7 +29,7 @@ extern bool g_menu_open;       // a menu has the controls
 extern bool g_block_buttons;   // after a menu closes: buttons ignored until released
 extern bool g_pointer_sight;   // the game's sight goes where the mouse / light gun points
 extern Gamepads g_pads;
-extern keys::Table g_keys;     // OPTIONS > CONTROLS > KEYS (key_bindings.h)
+extern keys::Table g_keys;     // OPTIONS > GUNS > KEYS (key_bindings.h)
 extern GamepadSettings g_pad_settings;
 void poll_keyboard_mouse(HWND hwnd);
 bool poll_gamepads(HWND hwnd);   // true: a pad asked for the pause menu

@@ -29,7 +29,7 @@
 // Keyboard and mouse (only while the window is active):
 //   5 = coin, 1 = start, mouse = the lever (left button fires, right is the
 //   second trigger), 6 / 2 = the second coin slot and start, F2 = test, F3 = service
-keys::Table g_keys = {};      // OPTIONS > CONTROLS > KEYS (save/controls.ini, app.cpp): besides the keys below
+keys::Table g_keys = {};      // OPTIONS > GUNS > KEYS (save/controls.ini, app.cpp): besides the keys below
 bool g_menu_open = false;     // a menu has the controls
 bool g_block_buttons = false; // after a menu closes: buttons ignored until released
 static int g_p1_pad = -1;            // the gamepad aiming for player 1; -1: the mouse (whichever moved last)

@@ -101,7 +101,7 @@ public:
     void rumble_triggers(int i, float left, float right, int ms);
     // Every pad and joystick as a plain joystick (NicoEngine's nico::Joystick:
     // its name, maker, product and raw buttons, those pressed since the last
-    // poll), for OPTIONS > CONTROLS > KEYS (key_bindings.h). Nothing held
+    // poll), for OPTIONS > GUNS > KEYS (key_bindings.h). Nothing held
     // while the window is in the background
     const std::vector<nico::Joystick>& joysticks() const { return joysticks_; }
 

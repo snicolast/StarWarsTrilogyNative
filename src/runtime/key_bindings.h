@@ -1,4 +1,4 @@
-// OPTIONS > CONTROLS > KEYS: more keys and buttons for the cabinet's
+// OPTIONS > GUNS > KEYS: more keys and buttons for the cabinet's
 // controls (coin, START, EVENT, the trigger and the second trigger), two
 // for each, besides the ones that always work (5, 1, E, the mouse, the
 // pads). Each is a key of the keyboard (the mouse's middle, 4 and 5 buttons

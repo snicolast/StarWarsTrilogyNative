@@ -376,7 +376,7 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
 }
 
 // The pads and joysticks as plain joysticks, for the keys of OPTIONS >
-// CONTROLS > KEYS: each one's name, maker and product, and its buttons by
+// GUNS > KEYS: each one's name, maker and product, and its buttons by
 // SDL's numbers (a pad's raw ones, not its gamepad buttons)
 void Gamepads::read_joysticks(bool focused) {
     std::vector<nico::Joystick> all;
