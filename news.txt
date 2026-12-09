@@ -18,7 +18,6 @@
 - KEYS: two more keys or buttons each for COIN, START, EVENT and both triggers: a key, a joystick's button (a coin or EVENT USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button
 - WHITE BORDER: a white frame around the screen for Sinden light guns, 1 to 5 % of its height
 - BUTTON PROMPTS (OPTIONS > CONTROLS): the pad's buttons as on the pad in your hands, or always Xbox or PlayStation
-- DOGFIGHT's menus also take the d-pad
 - install.bat and update.bat are gone: NicoLauncher installs and updates the game (build.bat still builds it with Visual Studio)
 
 [34] 2026-12-08
