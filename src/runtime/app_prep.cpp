@@ -21,11 +21,17 @@ void FramePrep::set_on(bool on) {
     on_ = on;
     std::lock_guard<std::mutex> lock(ready_mutex_);
     newest_.reset();
+    before_.reset();
 }
 
 std::shared_ptr<Prepared> FramePrep::newest() {
     std::lock_guard<std::mutex> lock(ready_mutex_);
     return newest_;
+}
+
+std::shared_ptr<Prepared> FramePrep::before() {
+    std::lock_guard<std::mutex> lock(ready_mutex_);
+    return before_;
 }
 
 void FramePrep::give_pictures(uint64_t serial, R3DRenderer& renderer) {
@@ -83,15 +89,15 @@ void FramePrep::run() {
             us_ += uint64_t(took * 1e6);
             frames_++;
             const float* st = builder_.stage_ms();
-            frame_log("R %llu %.6f %.3f %.3f  nodes %.2f track %.2f screen %.2f pair %.2f  polys %zu\n",
+            frame_log("R %llu %.6f %.3f %.3f  nodes %.2f track %.2f screen %.2f pair %.2f  polys %zu  moving %zu of %zu\n",
                       (unsigned long long)state->frame, qpc_seconds(), (built_at - from) * 1000, took * 1000, st[0], st[1],
-                      st[2], st[3], p->scene.polygons);
+                      st[2], st[3], p->scene.polygons, p->scene.moving, p->scene.vertices.size());
             pictures.sky.swap(p->layers.sky_pictures);
             p->layers.sky_pictures.clear();
         }
         std::lock_guard<std::mutex> lock(ready_mutex_);
         pictures_.push_back(std::move(pictures));
         p->ready_at = qpc_seconds();
-        if (on_) newest_ = p;
+        if (on_) before_ = newest_, newest_ = p;
     }
 }

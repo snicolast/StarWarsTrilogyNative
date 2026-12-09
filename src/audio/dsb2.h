@@ -10,6 +10,7 @@
 // 0xE80001 decoder status, 0xF00000-0xF1FFFF RAM.
 // Interrupts: level 1 = a command byte arrived, level 2 = 1 kHz timer.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <vector>
@@ -24,6 +25,16 @@ public:
     static bool extract_track(const std::vector<uint8_t>& program, const std::vector<uint8_t>& mpeg, int track,
                               const char* wav_path);
     void command(uint8_t b) { fifo_.push_back(b); }
+    // DOGFIGHT's opening: held, the music is silent and stands still; let
+    // go, the track playing begins again from its start. Any thread
+    void hold(bool on) { held_ = on; }
+    // DOGFIGHT's music: stream `track` of the board's table, from its start
+    // and looped whole, in place of what the board's program plays (-1: the
+    // stream the game had begun, with its loop; -2: the program's commands
+    // play again, as they were). Held, it begins when let go. Any thread
+    void play(int track) { want_ = track; }
+    // ... and its level, 0..1 (a fade: the steps between calls are smoothed). Any thread
+    void level(float l) { level_ = l; }
     // Runs the board for `samples` output samples at 44.1 kHz and adds its
     // music to `stereo` (interleaved L, R; full scale = `scale` per int16 step)
     void run(int samples, float* stereo, int stride, float scale);
@@ -37,6 +48,8 @@ public:
 private:
     void decoder_byte(uint8_t b);
     void start(uint32_t from, uint32_t to);
+    void restart();   // the stream [track_from_, track_to_) again from its start
+    void take_track(int want);   // Dsb2::play, on the board's thread
     bool decode_frame();   // appends one MPEG frame to pcm_; false at the end
 
     std::vector<uint8_t> program_, mpeg_, ram_;
@@ -54,7 +67,17 @@ private:
 
     // Playback: the current stream [pos_, stop_) and the loop to continue with
     bool playing_ = false, looping_ = false;
+    std::atomic<bool> held_{false};
+    bool was_held_ = false;
+    uint32_t track_from_ = 0, track_to_ = 0;   // the stream the last play command began with
     uint32_t pos_ = 0, stop_ = 0, loop_start_ = 0, loop_end_ = 0;
+    // Dsb2::play: the track asked for and the one playing (-2: the program's),
+    // and what the program had playing before (to give back)
+    std::atomic<int> want_{-2};
+    int have_ = -2;
+    struct Game { uint32_t from = 0, to = 0, loop_start = 0, loop_end = 0; bool looping = false, playing = false; } game_;
+    std::atomic<float> level_{1.0f};
+    float gain_ = 1.0f;
     void* decoder_ = nullptr;      // mp3dec_t
     std::vector<int16_t> pcm_;     // decoded stereo frames not played yet
     size_t pcm_read_ = 0;

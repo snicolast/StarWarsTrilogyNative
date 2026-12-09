@@ -29,6 +29,10 @@ public:
     // EXPLOSIONS: ENHANCED (explosion_sound.h): once per frame, gives the
     // explosions keyed on lately the screen positions the renderer reported
     static void explosion_frame();
+    // DOGFIGHT shot down: the looping voices (the stage's engine hum, left
+    // running by the game under the flight) fade out while on, back when off;
+    // the one-shot sounds still play. Both chips, from the sound board's thread
+    static void quiet_loops(bool on) { loops_quiet_ = on; }
 
     void midi_in(uint8_t b);
     bool midi_pending() const { return midi_r_ != midi_w_; }
@@ -78,6 +82,8 @@ private:
     // send) plays over them all through a fight and covered them
     static constexpr int32_t kEffectBoost = 16306;
     static inline uint32_t restarted_ = 0;
+    static inline bool loops_quiet_ = false;
+    static inline float loops_gain_ = 1.0f;   // (outside the state too)
 
     uint8_t* ram_ = nullptr;
     uint32_t ram_mask_ = 0;

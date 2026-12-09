@@ -1,9 +1,11 @@
 // The 2D layers on their way to the renderer (app_2d.h, moved from app.cpp)
 #include "app_2d.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
+#include "../dogfight/dogfight.h"
 #include "inputs.h"
 #include "runtime.h"
 #include "../video/r3d_screen.h"
@@ -98,5 +100,10 @@ void Compose2D::compose(Layers2D& out) {
         out.hud_band = hud_held_;
     }
     r3d_set_swt_duel(g_swt_duel);
-    r3d_set_swt_stage(g_swt_top_state);
+    r3d_set_swt_stage(g_swt_top_state);    if (g_dogfight == 2) {   // DOGFIGHT: the stage's own 2D (its HUD) is not shown, its own instead
+        std::fill(out.back.begin(), out.back.end(), 0u);
+        std::fill(out.front.begin(), out.front.end(), 0u);
+        out.hud_band = false;
+        dogfight_draw_hud(out.front.data(), SCREEN_W, SCREEN_H);
+    }
 }

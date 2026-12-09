@@ -18,6 +18,9 @@ layout(location = 8) in vec4 clip_now;
 layout(location = 9) in vec4 clip_before;
 
 layout(set = 0, binding = 0) uniform usampler2D texture_ram;   // 2048x2048 R16_UINT
+// A native scene's own images (native_images.h: DOGFIGHT's cockpit), RGBA8
+// with mips; a texture word of format 15 picks one by its low bits (1..8)
+layout(set = 0, binding = 1) uniform sampler2D native_images[8];
 
 layout(push_constant) uniform Viewport {
     mat4 proj;
@@ -128,6 +131,56 @@ float traced_shadow(vec3 n) {
 }
 #endif
 
+#ifdef RAY_TRACING
+// The sun inside a native scene's fixed things (DOGFIGHT's cockpit): how much
+// of it gets past their own casters (the canopy's frame over the dashboard).
+// Everything is within arm's reach, so the rays start a couple of millimetres
+// off the surface
+float fixed_shadow(vec3 n) {
+    float nl = length(n);
+    vec3 N = nl > 0.0 ? n / nl : vec3(0.0);
+    vec3 L = normalize(vp.sun.xyz);
+    vec3 origin = view_pos + N * 0.003 + L * 0.001;
+    vec3 X = normalize(cross(abs(L.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), L));
+    vec3 Y = cross(L, X);
+    int rays = int(atm.rt.z);
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + atm.rt.w) * 6.2831853;
+    float lit = 0.0;
+    for (int i = 0; i < rays; i++) {
+        float r = sqrt((float(i) + 0.5) / float(rays)) * atm.rt.y;
+        float a = float(i) * 2.3999632 + turn;
+        vec3 dir = normalize(L + (X * cos(a) + Y * sin(a)) * r);
+        if (rt_trace(origin, dir, 8.0, RT_FIXED, true) < 0.0) lit += 1.0;
+        if (i == 1 && rays > 2 && (lit == 0.0 || lit == 2.0)) return lit * 0.5;
+    }
+    return lit / float(rays);
+}
+
+// ... and how open each point of them is to the light that fills the inside:
+// short rays over the hemisphere above the surface (as ao.frag's, which only
+// sees the world); the gaps between panels and under the pipes go dark
+float fixed_open(vec3 n) {
+    const float radius = 0.12;
+    float nl = length(n);
+    vec3 N = nl > 0.0 ? n / nl : vec3(0.0, 0.0, 1.0);
+    vec3 origin = view_pos + N * 0.003;
+    vec3 T = normalize(cross(abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
+    vec3 B = cross(N, T);
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + atm.rt.w);
+    const int rays = 4;
+    float hidden = 0.0;
+    for (int i = 0; i < rays; i++) {
+        float u = (float(i) + 0.5) / float(rays);
+        float a = (float(i) * 0.618034 + noise) * 6.2831853;
+        float r = sqrt(u);
+        vec3 dir = normalize(T * (r * cos(a)) + B * (r * sin(a)) + N * sqrt(1.0 - u));
+        float hit = rt_trace(origin, dir, radius, RT_FIXED, false);
+        if (hit >= 0.0) hidden += (1.0 - hit / radius) * (1.0 - hit / radius);
+    }
+    return 1.0 - clamp(hidden / float(rays) * 2.0, 0.0, 1.0);
+}
+#endif
+
 vec4 fetch(ivec2 base, ivec2 size, ivec2 c, uint fmt) {
     c.x = wrap(c.x, size.x, (flags & MIRROR_U) != 0u);
     c.y = wrap(c.y, size.y, (flags & MIRROR_V) != 0u);
@@ -175,8 +228,27 @@ vec4 bilinear(ivec2 base, ivec2 size, vec2 st, int level, uint fmt) {
     return mix(mix(a, bb, f.x), mix(c, d, f.x), f.y);
 }
 
+// A native image: hardware trilinear + anisotropic filtering, picked with
+// constant indices only (GPUs without descriptor indexing take those too)
+vec4 native_image(uint slot, vec2 u, vec2 duv_dx, vec2 duv_dy) {
+    if ((flags & MIRROR_U) != 0u) { float m = mod(u.x, 2.0); u.x = m > 1.0 ? 2.0 - m : m; }
+    if ((flags & MIRROR_V) != 0u) { float m = mod(u.y, 2.0); u.y = m > 1.0 ? 2.0 - m : m; }
+    switch (slot) {
+    case 1u: return textureGrad(native_images[0], u, duv_dx, duv_dy);
+    case 2u: return textureGrad(native_images[1], u, duv_dx, duv_dy);
+    case 3u: return textureGrad(native_images[2], u, duv_dx, duv_dy);
+    case 4u: return textureGrad(native_images[3], u, duv_dx, duv_dy);
+    case 5u: return textureGrad(native_images[4], u, duv_dx, duv_dy);
+    case 6u: return textureGrad(native_images[5], u, duv_dx, duv_dy);
+    case 7u: return textureGrad(native_images[6], u, duv_dx, duv_dy);
+    case 8u: return textureGrad(native_images[7], u, duv_dx, duv_dy);
+    }
+    return vec4(1.0);
+}
+
 // duv_dx/duv_dy: screen-space derivatives of uv, taken in uniform control flow
 vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
+    if (((tex >> 28) & 15u) == 15u) return native_image(tex & 15u, uv, duv_dx, duv_dy);
     ivec2 base = ivec2(int(tex & 2047u), int((tex >> 11) & 2047u));
     ivec2 size = ivec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
     uint fmt = (tex >> 28) & 15u;
@@ -473,7 +545,15 @@ void main() {
         s = clamp(s, -1.0, 1.0);
         s = max(s, 0.0);
         if ((flags & FIXED_SHADE) == 0u && s > 0.0) s *= sun_shadow(n);
-        vec3 light = vec3(s * vp.sun.w + ambient);
+        float around = ambient;
+#ifdef RAY_TRACING
+        // (R3D_NO_SHADOW without R3D_WORLD: a native scene's fixed things)
+        if ((flags & (WORLD | NO_SHADOW | FIXED_SHADE)) == NO_SHADOW) {
+            if (s > 0.0 && atm.rt.x > 0.0) s *= fixed_shadow(n);
+            if (atm.glow_info.y > 0.0) around *= mix(1.0, fixed_open(n), atm.glow_info.y);
+        }
+#endif
+        vec3 light = vec3(s * vp.sun.w + around);
         // Clear outdoor scenes (SUN): a stronger, warmer sun and a softer,
         // slightly bluer ambient (light from the sky) for more contrast
         if (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u) {
@@ -611,6 +691,21 @@ void main() {
     if (vp.quality.x < 0.0 && atm.soft.x > 0.0 && (flags & WORLD) != 0u) {
         float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;
         if (d > 0.0) c.a *= clamp((view_pos.z + 1e-3 / d) / atm.soft.y, 0.0, 1.0);
+    }
+    // A native scene's hologram (luminous, untextured, R3D_NO_SHADOW without
+    // R3D_WORLD; its time in the specular slot): fine scan lines drifting
+    // down, a bright band rolling up through it now and then, a flicker, and
+    // its colours washed towards the projector's blue
+    if ((flags & (LUMINOUS | WORLD | NO_SHADOW | TEXTURED)) == (LUMINOUS | NO_SHADOW)) {
+        float time = params.z;
+        float y = view_pos.y / max(-view_pos.z, 1e-4);   // up the screen, whatever its size
+        float scan = 0.62 + 0.38 * sin((y * 300.0 + time * 2.5) * 6.2831853);
+        float band = smoothstep(0.985, 1.0, sin(y * 14.0 - time * 2.1));
+        float tick = floor(time * 24.0);
+        float flicker = 0.88 + 0.12 * fract(sin(tick * 12.9898) * 43758.5453);
+        float lum = dot(c.rgb, vec3(0.3, 0.5, 0.2));
+        c.rgb = mix(c.rgb, vec3(0.45, 0.78, 1.0) * (lum + 0.25), 0.3) * (1.0 + 0.8 * band);
+        c.a = clamp(c.a * scan * flicker * (1.0 + 1.5 * band), 0.0, 1.0);
     }
     out_color = c;
     // Bloom source: fire, explosions and lights are drawn unlit (luminous);

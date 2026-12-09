@@ -46,6 +46,9 @@ public:
     bool on() const { return on_; }
     // The newest frame made ready, if any
     std::shared_ptr<Prepared> newest();
+    // The one made ready before it (the frame to go to next when the picture
+    // runs more than a frame behind: app.cpp)
+    std::shared_ptr<Prepared> before();
     // Hands the renderer the new pictures (for its GPU slots) of the frames
     // made ready up to that one, also those of frames never taken
     void give_pictures(uint64_t serial, R3DRenderer& renderer);
@@ -62,7 +65,7 @@ private:
     std::thread thread_;
     std::mutex work_mutex_;
     std::mutex ready_mutex_;   // newest_ and pictures_
-    std::shared_ptr<Prepared> newest_;
+    std::shared_ptr<Prepared> newest_, before_;
     // New pictures for the GPU slots, in order: handed over when their frame
     // (or a later one) is taken
     struct NewPictures {

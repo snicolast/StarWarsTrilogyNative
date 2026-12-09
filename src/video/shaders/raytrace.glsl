@@ -4,7 +4,9 @@
 // 6 and 7 these are) and declares texture_ram in it.
 #include "r3d_texture.glsl"
 
-const uint RT_LOW = 1u, RT_HIGH = 2u;   // R3DRayTracer instance masks: casters near the ground, what is higher up
+// R3DRayTracer instance masks: casters near the ground, what is higher up, and a
+// native scene's own casters (DOGFIGHT's cockpit: solid triangles only, in the last viewport's view space)
+const uint RT_LOW = 1u, RT_HIGH = 2u, RT_FIXED = 4u;
 
 layout(set = RT_SET, binding = 6) uniform accelerationStructureEXT world_rays;
 struct Cutout {
@@ -19,6 +21,7 @@ layout(std430, set = RT_SET, binding = 7) readonly buffer Cutouts { Cutout cutou
 // alpha there, nearest texel of the top level, as the alpha test would see it
 bool cutout_blocks(uint index, vec2 bary) {
     Cutout c = cutouts[index];
+    if (((c.tex >> 28) & 15u) == 15u) return true;   // a native scene's own image (native_images.h): solid
     vec2 uv = c.uv[0] * (1.0 - bary.x - bary.y) + c.uv[1] * bary.x + c.uv[2] * bary.y;
     ivec2 base = ivec2(int(c.tex & 2047u), int((c.tex >> 11) & 2047u));
     ivec2 size = ivec2(32 << int((c.tex >> 22) & 7u), 32 << int((c.tex >> 25) & 7u));

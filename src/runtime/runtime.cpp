@@ -25,11 +25,14 @@
 #include "eeprom.h"
 #include "inputs.h"
 #include "fns.h"
+#include "../dogfight/dogfight.h"
 #include "runtime.h"
 #include "drive_board.h"
 #include "jtag.h"
 #include "../video/tilegen.h"
 #include "../audio/audio_out.h"
+#include "../audio/engine_sound.h"
+#include "../audio/explosion_sound.h"
 #include "../audio/sound_board.h"
 #include "../video/r3d_state.h"
 #include "options.h"
@@ -376,6 +379,23 @@ uint8_t dev_read8(uint32_t a) {
     return *dev_ptr(a);
 }
 
+// Debugging aid: SWT_MIDILOG=path writes the bytes the game sends to the sound
+// board, a line for each frame that has any: the frame, the top state and
+// its step, the triggers held (1 the first, 2 the second), then the bytes.
+// (To find which commands play which sound: the DOGFIGHT mode sends them itself)
+static void midi_log(uint8_t v) {
+    static FILE* f = getenv("SWT_MIDILOG") ? fopen(getenv("SWT_MIDILOG"), "w") : nullptr;
+    static uint64_t frame = ~0ull;
+    if (!f) return;
+    if (frame != g_frame) {
+        frame = g_frame;
+        fprintf(f, "\n%llu %u %d %d:", (unsigned long long)g_frame, (unsigned)rd32(0x2210E8), int(int16_t(rd16(0x221136))),
+                int(g_inputs.p[0].trigger) | int(g_inputs.p[0].offscreen) << 1);
+    }
+    fprintf(f, " %02X", v);
+    fflush(f);
+}
+
 void dev_write8(uint32_t a, uint8_t v) {
     a = io_addr(a);
     if (a >= 0xF01A0010 && a < 0xF01A0018) { g_security_first = true; g_security_pos = 0; }
@@ -397,6 +417,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {   // MIDI byte to the sound board
         g_irq_state &= ~0x40;
+        midi_log(v);
         gun_outputs_midi(v);   // the weapons' sounds: the shots (GUN OUTPUTS)
         g_sound.midi_write(v);
     }
@@ -1026,6 +1047,172 @@ bool boot_logo_up() {
 
 bool g_fast_idle = false;
 
+// DOGFIGHT (src/dogfight): its frames, published as the game's are. The set
+// is the game's last frame (its Real3D memory: viewports, textures' places,
+// the star field); the scene is the simulation's
+static void dogfight_publish(double time) {
+    auto state = std::make_shared<R3DFrameState>();
+    state->time = state->flushed = time;
+    state->vblank = g_frame;
+    state->native = dogfight_scene();
+    state->frame = ++g_r3d_frames;
+    {
+        std::lock_guard<std::mutex> lock(g_r3d_mutex);
+        if (g_r3d_latest) state->pages = g_r3d_latest->pages;
+        g_r3d_latest = state;
+    }
+    g_r3d_cv.notify_all();
+}
+
+void dogfight_begin() {
+    dogfight_reset();
+    g_sound.hold_music(dogfight_opening());   // (the music begins when the opening's black lifts)
+    g_dogfight = 2;
+    dogfight_publish(qpc_seconds());
+    printf("[dogfight] flying (frame %llu, %d ships)\n", (unsigned long long)g_frame, dogfight_ships());
+    fflush(stdout);
+}
+
+// Its sounds are the game's own: the commands the game sends to the sound
+// board for each, as seen in a game of Yavin (SWT_MIDILOG): A0, a sound or
+// a voice, and how. The player's cannons are A0 23 with 01 and 00 in turn
+// (twice each: the four cannons, side by side); what the enemy fighters do
+// comes on voices 12 to 22: 0A is a TIE fighter's shot, 02 and 03 are two
+// explosions (02 the louder: a kill; 03: a hit on a fighter that takes more)
+// and 08 is a shot striking something it does not harm (and the enemy's
+// striking the player's shield); all heard by ear. 09, 0B and 0E gave no sound alone.
+// SWT_DOGFIGHT_SOUND=laser,hit,kill gives others, each as hex bytes ("" none): to try them out
+static void dogfight_sounds(int which) {
+    static std::vector<uint8_t> bytes[3];
+    static const bool given = [] {
+        const char* e = getenv("SWT_DOGFIGHT_SOUND");
+        for (int k = 0; e && k < 3; k++) {
+            unsigned v;
+            int n;
+            while (sscanf(e, " %2x%n", &v, &n) == 1) bytes[k].push_back(uint8_t(v)), e += n;
+            if (*e == ',') e++;
+        }
+        return e != nullptr;
+    }();
+    if (given) {
+        for (int k = 0; k < 3; k++)
+            if (which >> k & 1)
+                for (uint8_t b : bytes[k]) g_sound.midi_write(b);
+        return;
+    }
+    if (which & DOGFIGHT_SOUND_LOCK) {   // (a short chime of the game's, heard as "like a coin going in")
+        const uint8_t m[3] = {0xA0, 0x24, 0x10};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+    static unsigned shots = 0, kills = 0, hits = 0, ties = 0;
+    if (which & DOGFIGHT_SOUND_TIE) {   // an enemy's shot
+        const uint8_t m[3] = {0xA0, uint8_t(0x1C + (ties++ & 3)), 0x0A};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+    // The friends' voices: A0 2E and which line (heard by ear: 17 "thanks, that
+    // was too close", 21 "that's it", 33 "... I can't shake him")
+    if (which & (DOGFIGHT_VOICE_THANKS | DOGFIGHT_VOICE_CHEER | DOGFIGHT_VOICE_HELP)) {
+        const uint8_t m[3] = {0xA0, 0x2E, uint8_t(which & DOGFIGHT_VOICE_THANKS ? 0x17 : which & DOGFIGHT_VOICE_CHEER ? 0x21 : 0x33)};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+    if (which & DOGFIGHT_SOUND_HURT) {   // the player's ship struck: the shield's sound and, with it, the lesser explosion
+        const uint8_t m[6] = {0xA0, 0x12, 0x08, 0xA0, 0x13, 0x03};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+    if (which & DOGFIGHT_SOUND_LASER) {
+        const uint8_t m[3] = {0xA0, 0x23, uint8_t(shots++ >> 1 & 1 ? 0x00 : 0x01)};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+    if (which & DOGFIGHT_SOUND_KILL) {
+        const uint8_t m[3] = {0xA0, uint8_t(0x14 + (kills & 3)), 0x02};
+        kills++;
+        explosion_sound_loud();   // (heard as a near one, however far: every fall counts)
+        for (uint8_t b : m) g_sound.midi_write(b);
+    } else if (which & (DOGFIGHT_SOUND_HIT | DOGFIGHT_SOUND_DAMAGE)) {
+        const uint8_t m[3] = {0xA0, uint8_t(0x18 + (hits++ & 3)), uint8_t(which & DOGFIGHT_SOUND_DAMAGE ? 0x03 : 0x08)};
+        for (uint8_t b : m) g_sound.midi_write(b);
+    }
+}
+
+// The battle's music: a piece for each round, from the stage's own (the
+// one the game began for Yavin) and two more streams of the music board's
+// table (Dsb2::play), dealt anew for each run, the first never the piece
+// just heard. 3 and 18: two of the table's busiest, steadiest loops (picked
+// by measure: loud all through, many onsets a second; not yet by ear).
+// SWT_DOGFIGHT_MUSIC=own,3,18 deals others ("own": the stage's own; the
+// table's 0 is the Main Title, 1..22 the rest)
+static int g_df_song = -1, g_df_piece = -1;   // (the song dealt for and the piece playing; -1 none yet)
+static void dogfight_music() {
+    static std::vector<int> pool = [] {
+        std::vector<int> p;
+        const char* e = getenv("SWT_DOGFIGHT_MUSIC");
+        if (!e) e = "own,3,18";
+        for (const char* c = e; *c;) {
+            int v, n = 0;
+            if (strncmp(c, "own", 3) == 0) p.push_back(-1), n = 3;
+            else if (sscanf(c, "%d%n", &v, &n) == 1 && v >= 0 && v < 23) p.push_back(v);
+            c += n ? n : 1;
+            while (*c == ',' || *c == ' ') c++;
+        }
+        if (p.empty()) p.push_back(-1);
+        return p;
+    }();
+    static std::vector<int> order;
+    static uint32_t seed = uint32_t(time(nullptr)) ^ GetTickCount();
+    auto deal = [&](size_t n) { seed = seed * 1664525u + 1013904223u; return size_t(seed >> 8) % n; };
+    const int now = dogfight_song();
+    if (now != g_df_song) {
+        if (now == 1 || order.empty()) {   // a new run: the pieces dealt again
+            order = pool;
+            for (size_t k = order.size(); k > 1; k--) std::swap(order[k - 1], order[deal(k)]);
+            if (order.size() > 1 && order[0] == g_df_piece) std::swap(order[0], order[1 + deal(order.size() - 1)]);
+        }
+        const int piece = now == 0 ? -1 : order[size_t(now - 1) % order.size()];
+        if (piece != g_df_piece || now == 1) g_sound.play_music(piece);   // (the same piece again: it plays on, unless a run begins)
+        g_df_piece = piece, g_df_song = now;
+    }
+    g_sound.music_level(dogfight_music_level());
+}
+
+void dogfight_run() {
+    const double tick = 1.0 / FRAME_HZ;
+    double next = qpc_seconds();
+    while (g_dogfight == 2 && !g_quit) {
+        if (g_hold) {   // the pause menu
+            Sleep(4);
+            next = qpc_seconds();
+            continue;
+        }
+        double now = qpc_seconds();
+        if (now < next) {
+            if (next - now > 0.002) Sleep(1);
+            continue;
+        }
+        if (now - next > 0.25) next = now;   // far behind (the window dragged): no catching up
+        dogfight_step(float(tick));
+        const bool hush = dogfight_hush();   // (shot down: silence after the blasts)
+        dogfight_sounds(dogfight_take_sounds());
+        dogfight_music();
+        g_sound.hold_music(dogfight_opening() || hush);
+        g_sound.quiet_loops(hush);   // (the stage's engine hum the game left running)
+        if (hush || dogfight_dark() >= 1.0f) engine_sound_off();   // (and on the black: the title, the menus)
+        else engine_sound_set(dogfight_speed_part(), dogfight_push());
+        g_frame++;          // the vblank the 2D layers go by
+        video_snapshot();   // (blanked while flying: app.cpp, compose_2d)
+        dogfight_publish(next);
+        next += tick;
+        g_sound.run_frame(FRAME_HZ);   // the stage's music plays on
+    }
+    engine_sound_off();
+    g_sound.play_music(-2);   // (the game's music board as it was)
+    g_df_song = g_df_piece = -1;
+    g_sound.music_level(1.0f);
+    g_sound.hold_music(false);
+    g_sound.quiet_loops(false);
+    printf("[dogfight] left (frame %llu)\n", (unsigned long long)g_frame);
+    fflush(stdout);
+}
+
 void set_unseen(bool unseen) {
     g_boot_skip = g_fast_idle = unseen;
     g_sound.set_dsp_enabled(!unseen);
@@ -1087,6 +1274,12 @@ void rt_event(Ctx& c) {
                 double hold_from = qpc_seconds();
                 while (g_hold && !g_quit && !g_boot_skip) Sleep(4);   // a skip run (PLAY, QUIT) goes on behind the menu
                 g_wait_seconds += qpc_seconds() - hold_from;
+                LARGE_INTEGER now;   // carry on at real speed from here, without catching up
+                QueryPerformanceCounter(&now);
+                g_start_time.QuadPart = now.QuadPart - LONGLONG(double(g_frame) / FRAME_HZ * double(g_qpf.QuadPart));
+            }
+            if (g_dogfight == 2 && !g_boot_skip) {   // DOGFIGHT: the game stands still while it is flown
+                dogfight_run();
                 LARGE_INTEGER now;   // carry on at real speed from here, without catching up
                 QueryPerformanceCounter(&now);
                 g_start_time.QuadPart = now.QuadPart - LONGLONG(double(g_frame) / FRAME_HZ * double(g_qpf.QuadPart));

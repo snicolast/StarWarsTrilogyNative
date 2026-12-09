@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "../dogfight/dogfight.h"
 #include "drive_board.h"
 #include "env_switches.h"
 #include "game_flow.h"
@@ -179,7 +180,7 @@ bool arcade_entry_frame() {
     // 1-3: the credit taken, the SEGA logo or the game's start screens still
     // up. Done only at the mission select (4) or past it (a DEBUG jump); the
     // menu is never left over anything else, short of giving up
-    if (mode != 4 && !(g_debug_jump >= 0 && select_at) && g_frame - from < 9000) return false;
+    if (mode != 4 && !((g_debug_jump >= 0 || g_dogfight == 1) && select_at) && g_frame - from < 9000) return false;
     if (!select_at) {
         select_at = g_frame;
         printf("[play] mission select after %llu frames (mode %u)%s\n", (unsigned long long)(g_frame - from), unsigned(mode),
@@ -187,6 +188,24 @@ bool arcade_entry_frame() {
     }
     if (g_frame - select_at < 20) return false;   // its first frames drawn
     if (g_debug_jump >= 0 && !debug_jump_frame(select_at)) return false;
+    // DOGFIGHT: the stage it flies over is Yavin's first phase, a second and
+    // a half into its play (everything of the phase loaded and drawn once)
+    if (g_dogfight == 1) {
+        static uint64_t playing_at = 0;
+        bool playing = rd32(0x2210E8) == 3 && int16_t(rd16(0x221136)) == 11;
+        if (!playing && g_frame - select_at < 6000) {
+            playing_at = 0;
+            return false;
+        }
+        if (!playing_at) playing_at = g_frame;
+        if (playing && g_frame - playing_at < 90) return false;
+        playing_at = 0;
+        if (playing) dogfight_begin();
+        else {
+            printf("[dogfight] the stage was not reached: given up\n");
+            g_dogfight = 0;
+        }
+    }
     g_arcade_entry = 0;
     settle = 0;
     return true;

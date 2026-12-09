@@ -23,11 +23,11 @@
 
 class Frontend {
 public:
-    enum class Screen { None, Splash, Main, Play, Options, Pause, Records, Debug };
+    enum class Screen { None, Splash, Main, Play, Options, Pause, Records, Debug, Dogfight };
     // DisplayChanged: MODE or RESOLUTION, applied to the window at once.
     // Restart: RESTART NOW (app.cpp saves, closes and starts the game again)
     enum class Action { None, StartArcade, Resume, Quit, DisplayChanged, SettingsChanged,
-                        QuitToMenu, StartDebug, Restart, CancelPlay };
+                        QuitToMenu, StartDebug, Restart, CancelPlay, StartDogfight };
 
     bool init(const std::string& font_dir);
     void shutdown();
@@ -85,7 +85,7 @@ public:
 private:
     enum Id {
         PLAY, OPTIONS, QUIT, ARCADE, BACK, RESUME, SETTINGS, QUIT_TO_MENU, TABS,
-        RECORDS, REC_ROW, DEBUG, DEBUG_STAGE, DEBUG_PHASE, DOGFIGHT,
+        RECORDS, REC_ROW, DEBUG, DEBUG_STAGE, DEBUG_PHASE, DOGFIGHT, SQUADRON_BATTLE, DOGFIGHT_TUTORIAL,
         PAUSE_QUIT, PAUSE_RESTORE, PC_EDITION,   // ARCADE ORIGINAL's pause: QUIT GAME, RESTORE ORIGINAL, BACK TO PC EDITION
         // the settings' rows: OPT_DISPLAY first (key() and wheel(): an option row is one from it on)
         OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_HDR, OPT_SHARPEN,

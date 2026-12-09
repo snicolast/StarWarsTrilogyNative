@@ -47,14 +47,20 @@
   </tr>
 </table>
 
-## Coming soon
+## New: Dogfight (preview)
 
-New game modes made for this port, already waiting under **Play**:
+A game mode made for this port, under **Play > DOGFIGHT**: first-person space combat in an X-wing,
+from its cockpit, with the game's own ships, sounds and music.
 
-- **Dogfight**: your X-wing against squadrons of TIE fighters, with random encounters and
-  objectives, so no two flights are the same.
+- **SQUADRON BATTLE**: your squadron against the TIE fighters in three rounds, each bigger and
+  harder, with aces among them. Save your wingmen, chain kills for the multiplier, and enter your
+  initials among the TOP 5.
+- A short **tutorial** before the first battle teaches the controls (it can be repeated from the pause menu).
+- Gamepad: left stick steers, right stick rolls, LB / RB slower and faster, right trigger fires, X locks on,
+  LT is the braking turn, Y hides the cockpit. Keyboard and mouse: arrows or mouse steer, A / D roll,
+  W / S speed, Space or click fires, T or right click locks on, Shift brakes, C changes the view.
 
-More content will follow in future updates.
+A first version: wider controller support and more modes will follow.
 
 ## ⚠️ ROM not included
 
@@ -137,7 +143,8 @@ Entirely optional: it supports the work on this project, not the game, which bel
 The code in this repository is under the [MIT License, with additional terms](LICENSE). The libraries and fonts in
 `third_party/` keep their own licenses. The port's own art (the menus' pictures and the gamepad
 button pictures) is in [Nico HD Packs](https://github.com/snicolast/nicohdpacks), downloaded when the game is built; the
-button pictures are [Controller Input Icons](https://opengameart.org/content/controller-input-icons) by ElDuderino (CC0). The game itself (ROM, code, data, music and voices) is
+button pictures are [Controller Input Icons](https://opengameart.org/content/controller-input-icons) by ElDuderino (CC0). DOGFIGHT's cockpit (`models/cockpit`) is "X-Wing Cockpit Version 3" by MichaelEGA, from the
+[Open Galaxy](https://github.com/MichaelEGA/Open-Galaxy) project ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), converted for this game. The game itself (ROM, code, data, music and voices) is
 not included and stays the property of its owners: you need your own copy of `swtrilgy.zip`.
 
 DLAA and DLSS use the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS), under NVIDIA's own license.
