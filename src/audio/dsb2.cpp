@@ -139,11 +139,50 @@ void Dsb2::write8(uint32_t a, uint8_t v) {
     else if (a == 0xE00003) decoder_byte(v);
 }
 
+void Dsb2::restart() {
+    pos_ = track_from_, stop_ = track_to_;
+    playing_ = pos_ < stop_;
+    pcm_.clear();
+    pcm_read_ = 0, phase_ = 0;
+    mp3dec_init(static_cast<mp3dec_t*>(decoder_));
+}
+
+// Dsb2::play: the stream (and its loop) the program had is kept the first
+// time, to begin again (-1) or to give back (-2); a track of the table
+// (as extract_track finds it, program_ already in the 68000's order) plays
+// from its start and loops whole
+void Dsb2::take_track(int want) {
+    if (have_ == -2) game_ = {track_from_, track_to_, loop_start_, loop_end_, looping_, playing_};
+    if (want < 0) {
+        track_from_ = game_.from, track_to_ = game_.to;
+        loop_start_ = game_.loop_start, loop_end_ = game_.loop_end, looping_ = game_.looping;
+        if (want == -1 || game_.playing) restart();   // (-2: as it was, playing or not)
+        else playing_ = false;
+    } else {
+        auto be32 = [&](size_t a) {
+            return a + 3 < program_.size() ? uint32_t(program_[a]) << 24 | uint32_t(program_[a + 1]) << 16 | uint32_t(program_[a + 2]) << 8 | program_[a + 3] : 0u;
+        };
+        uint32_t entry = be32(0x8008 + 4 * size_t(want));
+        uint32_t from = be32(entry + 6), to = be32(entry + 10);
+        if (from >= to || to > mpeg_.size() || mpeg_[from] != 0xFF) {
+            printf("[dsb] track %d not in the table\n", want);   // (what was playing plays on)
+            have_ = want;
+            return;
+        }
+        track_from_ = from, track_to_ = to;
+        looping_ = true, loop_start_ = from, loop_end_ = to;
+        printf("[dsb] track %d (%06X-%06X)\n", want, from, to);
+        restart();
+    }
+    have_ = want;
+}
+
 void Dsb2::start(uint32_t from, uint32_t to) {
     pos_ = std::min<uint32_t>(from, uint32_t(mpeg_.size()));
     stop_ = std::min<uint32_t>(to, uint32_t(mpeg_.size()));
     looping_ = false;
     playing_ = pos_ < stop_;
+    track_from_ = pos_, track_to_ = stop_;
     printf("[dsb] stream %06X-%06X%s\n", from, to, playing_ ? "" : " (empty)");
     mp3dec_init(static_cast<mp3dec_t*>(decoder_));
 }
@@ -159,8 +198,8 @@ void Dsb2::decoder_byte(uint8_t b) {
     case 0:
         if (b == 0x14 || b == 0x15) state_ = 1;
         else if (b == 0x24 || b == 0x25) state_ = 4;
-        else if (b == 0x74 || b == 0x75) start(start_, end_);
-        else if (b == 0x84 || b == 0x85) playing_ = false;
+        else if (b == 0x74 || b == 0x75) { if (have_ == -2) start(start_, end_); }   // (Dsb2::play: the program's commands wait)
+        else if (b == 0x84 || b == 0x85) { if (have_ == -2) playing_ = false; }
         else if ((b & 0xE0) == 0xA0) state_ = 0x100 | b;   // one parameter byte follows
         break;
     case 1: start_ = (start_ & 0x00FFFF) | uint32_t(b) << 16, state_ = 2; break;
@@ -168,7 +207,7 @@ void Dsb2::decoder_byte(uint8_t b) {
     case 3:
         start_ = (start_ & 0xFFFF00) | b;
         state_ = 0;
-        if (playing_) {   // the loop to continue with when the stream ends
+        if (playing_ && have_ == -2) {   // the loop to continue with when the stream ends
             looping_ = true;
             loop_start_ = start_;
             loop_end_ = end_;
@@ -189,8 +228,8 @@ void Dsb2::decoder_byte(uint8_t b) {
         case 0xA1: case 0xA7: volume_[1] = b; break;
         case 0xA0: mono_ = b ? 1 : 0; break;
         case 0xB1: mono_ = b ? 2 : 0; break;
-        case 0xA4: if (b == 0x75) start(start_, end_); break;
-        case 0xB4: if (b == 0x96) playing_ = false; break;
+        case 0xA4: if (b == 0x75 && have_ == -2) start(start_, end_); break;
+        case 0xB4: if (b == 0x96 && have_ == -2) playing_ = false; break;
         default: break;
         }
     }
@@ -249,7 +288,17 @@ void Dsb2::run(int samples, float* stereo, int stride, float scale) {
         next_timer_ -= frame;
     });
 
-    // Music: resampled to 44.1 kHz, each side at its volume
+    // Held (Dsb2::hold): nothing is played; let go, the track from its start
+    // (the loop it had been given still follows it)
+    if (const int want = want_.load(); want != have_) take_track(want);
+    const bool held = held_.load();
+    if (was_held_ && !held && track_from_ < track_to_) restart();
+    was_held_ = held;
+    if (held) return;
+    // Music: resampled to 44.1 kHz, each side at its volume (and Dsb2::level,
+    // moving from the last call's to this one's over these samples)
+    const float gain_to = std::clamp(level_.load(), 0.0f, 1.0f), gain_from = gain_;
+    gain_ = gain_to;
     float vl = scale * float(volume_[0]) / 255.0f, vr = scale * float(volume_[1]) / 255.0f;
     if (mono_ == 1) vr = vl;
     if (mono_ == 2) vl = vr;
@@ -263,8 +312,9 @@ void Dsb2::run(int samples, float* stereo, int stride, float scale) {
         int li = mono_ == 2 ? 1 : 0, ri = mono_ == 1 ? 0 : 1;
         float l = float(s[li]) + (float(s[2 + li]) - float(s[li])) * t;
         float r = float(s[ri]) + (float(s[2 + ri]) - float(s[ri])) * t;
-        stereo[size_t(i) * stride] += l * vl;
-        stereo[size_t(i) * stride + 1] += r * vr;
+        const float g = gain_from + (gain_to - gain_from) * float(i) / float(samples);
+        stereo[size_t(i) * stride] += l * vl * g;
+        stereo[size_t(i) * stride + 1] += r * vr * g;
         phase_ += step;
         while (phase_ >= 1.0) {
             phase_ -= 1.0;

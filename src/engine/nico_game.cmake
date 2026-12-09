@@ -19,8 +19,10 @@ set(NICO_GAME_BOARD model3)
 # r3d_world, tilegen, sky_pack, image_io); these are this game's own besides
 # (from src/video): the explosions its builder draws, whose sounds they play
 # (src/audio/explosion_sound.cpp), and its debugging switches
-# (src/runtime/env_switches.cpp)
-set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
+# (src/runtime/env_switches.cpp); and what the builder reads for DOGFIGHT
+# (private branch): the models' catalogue and the cockpit's images
+set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp
+    r3d_catalog.cpp native_images.cpp)
 
 # The game running inside the engine: the cabinet's game alone. The emulator
 # of the board, its drive board and its sound, from src/. The menus, the
@@ -39,7 +41,13 @@ set(NICO_GAME_LIVE_SOURCES
     audio/audio_stream.cpp
     audio/scsp.cpp
     audio/sound_board.cpp
-    audio/dsb2.cpp)
+    audio/dsb2.cpp
+    # DOGFIGHT (private branch): runtime.cpp runs its flight and its engines'
+    # sound; never asked for inside the engine, but linked all the same
+    dogfight/dogfight.cpp
+    dogfight/dogfight_cockpit.cpp
+    dogfight/dogfight_hud.cpp
+    audio/engine_sound.cpp)
 set(NICO_GAME_LIVE_C_SOURCES third_party/z80/z80.c)                # (C files from the repository's root)
 set(NICO_GAME_LIVE_INCLUDE third_party/z80 third_party/minimp3)    # (folders from the repository's root)
 set(NICO_GAME_MUSASHI third_party/musashi)   # the sound board's 68000

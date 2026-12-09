@@ -9,6 +9,10 @@ Star Wars Trilogy.app/
 save/
 /achievements/
 textures/
+# Models: only DOGFIGHT's cockpit is committed (models/cockpit, made by
+# tools/import_cockpit.py from MichaelEGA's, Open Galaxy project, CC BY 4.0)
+models/*
+!models/cockpit/
 # The art: Nico HD Packs' nicoswt/, copied here by the build (cmake/hd_pack.cmake)
 /res/menu/
 /res/pad/

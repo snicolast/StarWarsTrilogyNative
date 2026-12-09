@@ -11,6 +11,7 @@
 #include <mutex>
 #include <vector>
 
+#include "../dogfight/dogfight.h"
 #include "gamepad.h"
 #include "inputs.h"
 #include "options.h"
@@ -64,7 +65,9 @@ void poll_keyboard_mouse(HWND hwnd) {
         mouse_confine::update(hwnd, false);
         return;
     }
-    mouse_confine::update(hwnd, g_pointer_sight && g_p1_pad < 0 && !g_menu_open);
+    // (DOGFIGHT too: a click outside the window, on another monitor, took the
+    // focus away, and with it the controls)
+    mouse_confine::update(hwnd, (g_pointer_sight && g_p1_pad < 0 && !g_menu_open) || g_dogfight == 2);
     auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (g_menu_open) {
         g_inputs.test = g_inputs.service = false;
@@ -427,10 +430,193 @@ static std::vector<AimTarget> aim_targets() {
     return out;
 }
 
+// DOGFIGHT's controls: left stick (or a flight stick, the arrow keys, or the
+// mouse away from the middle of the window when there is no pad) pitch and
+// yaw, right stick's x (the twist, A / D) roll, the shoulder buttons (W / S) faster
+// and slower, a flight stick's own lever the throttle itself; the cannons on
+// the right trigger, a flight stick's trigger, the space bar or the mouse (A
+// only goes on from the tutorial's cards and answers its question);
+// the target lock on X, a flight stick's second button, T or the right mouse
+// button; the cockpit shown or hidden on Y, the stick's third button or C;
+// the braking turn on the left trigger, the stick's fourth button or Shift
+// DOGFIGHT's rumble on the pad being flown with: each event a kick of its
+// own on the big (low) and small (high) motors and the triggers' for a
+// moment, the strongest of those still going at each poll, over a steady
+// hum while the braking turn is held or the engines push hard
+static void dogfight_rumble(int pad, bool live) {
+    struct Kick { float low, high, left, right, seconds; };
+    static float low_k = 0, high_k = 0, left_k = 0, right_k = 0;   // the kicks still going ...
+    static double until_k[4] = {};                                // ... and until when, each motor
+    static bool sent = false;
+    const int feel = dogfight_take_feel();
+    const double now = qpc_seconds();
+    if (!live || pad < 0) {
+        if (sent && pad >= 0) g_pads.rumble(pad, 0, 0, 0), g_pads.rumble_triggers(pad, 0, 0, 0);
+        sent = false, low_k = high_k = left_k = right_k = 0;
+        return;
+    }
+    static const struct { int bit; Kick k; } KICKS[] = {
+        {DOGFIGHT_FEEL_SHOT, {0.00f, 0.22f, 0.00f, 0.45f, 0.06f}},   // a bolt: a tick, the right trigger's buzz
+        {DOGFIGHT_FEEL_HIT, {0.10f, 0.25f, 0.00f, 0.00f, 0.05f}},    // it struck
+        {DOGFIGHT_FEEL_LOCK, {0.00f, 0.30f, 0.00f, 0.00f, 0.05f}},   // the lock took one
+        {DOGFIGHT_FEEL_NEAR, {0.45f, 0.20f, 0.00f, 0.00f, 0.22f}},   // a blast close by
+        {DOGFIGHT_FEEL_KILL, {0.65f, 0.35f, 0.00f, 0.00f, 0.20f}},   // shot down: a thump
+        {DOGFIGHT_FEEL_HOT, {0.55f, 0.45f, 0.00f, 1.00f, 0.32f}},    // the cannons overheated: the trigger jams
+        {DOGFIGHT_FEEL_HURT, {0.95f, 0.70f, 0.60f, 0.60f, 0.28f}},   // hit
+        {DOGFIGHT_FEEL_DOWN, {1.00f, 1.00f, 1.00f, 1.00f, 0.45f}},   // the ship blowing up
+    };
+    float* k[4] = {&low_k, &high_k, &left_k, &right_k};
+    for (const auto& e : KICKS) {
+        if (!(feel & e.bit)) continue;
+        const float v[4] = {e.k.low, e.k.high, e.k.left, e.k.right};
+        for (int m = 0; m < 4; m++)
+            if (v[m] > 0 && (v[m] >= *k[m] || now >= until_k[m])) *k[m] = v[m], until_k[m] = std::max(until_k[m], now + e.k.seconds);
+    }
+    float out[4];
+    for (int m = 0; m < 4; m++) {
+        if (now >= until_k[m]) *k[m] = 0;
+        out[m] = *k[m];
+    }
+    // The steady hum: the braking turn shakes, the engines at full push a little
+    if (dogfight_drifting()) out[0] = std::max(out[0], 0.30f), out[1] = std::max(out[1], 0.10f), out[2] = std::max(out[2], 0.35f);
+    else if (const float push = dogfight_push(); push > 0.3f && dogfight_dark() <= 0 && dogfight_focus() < 0) out[0] = std::max(out[0], 0.10f * push);
+    const bool any = out[0] > 0 || out[1] > 0 || out[2] > 0 || out[3] > 0;
+    if (!any && !sent) return;
+    g_pads.rumble(pad, out[0], out[1], 120);   // (sent again at the next poll while it lasts)
+    g_pads.rumble_triggers(pad, out[2], out[3], 120);
+    sent = any;
+}
+
+static void dogfight_controls(bool focused) {
+    DogfightControls& c = g_dogfight_controls;
+    float pitch = 0, yaw = 0, roll = 0, throttle = 0;
+    bool absolute = false, any_pad = false;
+    bool fire = false, lock = false, view = false, drift = false, accept = false, back = false;
+    float nav_x = 0, nav_y = 0;   // (the question before the flight: the left stick and the arrows alone)
+    // (the help's buttons: the pad last touched, the first connected until one is)
+    static int last_pad = -1;
+    bool pad_touched = false, keys_touched = false;
+    if (last_pad >= 0 && !g_pads.pad(last_pad).connected) last_pad = -1;
+    for (int i = 0; i < Gamepads::MAX && last_pad < 0; i++)
+        if (g_pads.pad(i).connected) last_pad = i;
+    if (focused && !g_menu_open) {
+        for (int i = 0; i < Gamepads::MAX; i++) {
+            const PadState& pad = g_pads.pad(i);
+            if (!pad.connected) continue;
+            any_pad = true;
+            const bool touched = std::fabs(pad.fly[0]) + std::fabs(pad.fly[1]) + std::fabs(pad.fly[2]) + std::fabs(pad.fly[3]) > 0.35f ||
+                                 pad.fly_triggers[0] > 0 || pad.fly_triggers[1] > 0 || pad.fly_fire || pad.fly_accept || pad.fly_back || pad.fly_lock || pad.fly_view || pad.fly_drift;
+            if (touched) last_pad = i, pad_touched = true;
+            yaw += pad.fly[0], pitch += pad.fly[1], roll += pad.fly[2];   // (stick back = nose up)
+            nav_x += pad.fly[0], nav_y += pad.fly[1];
+            throttle += pad.fly_triggers[1] - pad.fly_triggers[0];
+            if (pad.has_throttle) absolute = true, throttle = pad.fly_throttle;
+            fire |= pad.fly_fire, lock |= pad.fly_lock, view |= pad.fly_view, drift |= pad.fly_drift;
+            accept |= pad.fly_accept, back |= pad.fly_back;
+        }
+        if (g_pad_settings.invert & 2) pitch = -pitch;
+        auto key = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+        float kx = float(key(VK_RIGHT)) - float(key(VK_LEFT)), ky = float(key(VK_DOWN)) - float(key(VK_UP));
+        yaw += kx, pitch += ky;
+        nav_x += kx, nav_y += ky;
+        roll += float(key('D')) - float(key('A'));
+        if (!absolute) throttle += float(key('W')) - float(key('S'));
+        fire |= key(VK_SPACE) || key(VK_LBUTTON);
+        lock |= key('T') || key(VK_RBUTTON);
+        view |= key('C');
+        drift |= key(VK_SHIFT);
+        accept = accept || fire || key(VK_RETURN);
+        back |= key(VK_BACK);
+        {   // a key of the flight's, or the mouse moved a little: the help shows the keys
+            // (not in the first moments of a flight: the pointer kept in the window jumps into it then)
+            static POINT was{};
+            static ULONGLONG last = 0, begun = 0;
+            const ULONGLONG ms = GetTickCount64();
+            if (ms - last > 500) begun = ms;   // (a new flight, or back in front: begun again)
+            last = ms;
+            POINT now;
+            GetCursorPos(&now);
+            const bool moved = ms - begun > 500 && std::abs(now.x - was.x) + std::abs(now.y - was.y) > 4;
+            was = now;
+            keys_touched = moved || kx != 0 || ky != 0 || key('A') || key('D') || key('W') || key('S') || key(VK_SPACE) || key(VK_LBUTTON) ||
+                           key('T') || key(VK_RBUTTON) || key('C') || key(VK_SHIFT) || key(VK_BACK);
+        }
+        if (!any_pad && kx == 0 && ky == 0) {   // the mouse (the lever it moves), past a dead zone round the middle
+            auto axis = [](int adc) {
+                float v = float(adc - 128) / 127.0f, m = std::fabs(v);
+                return m < 0.12f ? 0.0f : std::copysign((m - 0.12f) / 0.88f, v);
+            };
+            yaw += axis(g_inputs.p[0].gun_x), pitch += axis(g_inputs.p[0].gun_y);
+        }
+    }
+    c.pitch = std::clamp(pitch, -1.0f, 1.0f), c.yaw = std::clamp(yaw, -1.0f, 1.0f), c.roll = std::clamp(roll, -1.0f, 1.0f);
+    c.absolute = absolute;
+    if (pad_touched) c.pad = true;
+    else if (keys_touched) c.pad = false;
+    if (last_pad < 0) c.pad = false;   // (no pad at all)
+    c.playstation = last_pad >= 0 && g_pads.pad(last_pad).playstation;
+    c.nav_x = std::clamp(nav_x, -1.0f, 1.0f), c.nav_y = std::clamp(nav_y, -1.0f, 1.0f);
+    c.accept = accept;
+    c.back = back;
+    c.fire = fire;
+    c.lock = lock;
+    c.view = view;
+    c.drift = drift;
+    c.throttle = absolute ? throttle : std::clamp(throttle, -1.0f, 1.0f);
+    dogfight_rumble(last_pad, focused && !g_menu_open);
+}
+
+// DOGFIGHT: when the window stops being the one in front while flying, which
+// window took its place is written to out/focus_log.txt (its title, class and
+// program), with the time. Twice the controls went dead in a flight with
+// nothing clicked; this says what took the focus
+static void dogfight_focus_log(HWND hwnd, bool focused) {
+#ifdef _WIN32   // (the window that took the focus: Windows only)
+    static bool was = true;
+    static HWND last = nullptr;
+    if (focused) {
+        if (!was)
+            if (FILE* f = fopen("out/focus_log.txt", "a")) {
+                fprintf(f, "  back in front\n");
+                fclose(f);
+            }
+        was = true, last = nullptr;
+        return;
+    }
+    HWND front = GetForegroundWindow();
+    if (was == false && front == last) return;   // (said already)
+    if (!front && was) return;                   // (between two windows: the next poll says which)
+    was = false, last = front;
+    (void)hwnd;
+    char title[200] = "", cls[100] = "", exe[MAX_PATH] = "";
+    if (front) {
+        GetWindowTextA(front, title, sizeof(title));
+        GetClassNameA(front, cls, sizeof(cls));
+        DWORD pid = 0;
+        GetWindowThreadProcessId(front, &pid);
+        if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+            DWORD n = sizeof(exe);
+            if (!QueryFullProcessImageNameA(h, 0, exe, &n)) exe[0] = 0;
+            CloseHandle(h);
+        }
+    }
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    if (FILE* f = fopen("out/focus_log.txt", "a")) {
+        fprintf(f, "%02d:%02d:%02d focus lost to: title \"%s\" class \"%s\" program \"%s\"\n", t.wHour, t.wMinute, t.wSecond, title, cls, exe);
+        fclose(f);
+    }
+#else
+    (void)hwnd, (void)focused;
+#endif
+}
+
 bool poll_gamepads(HWND hwnd) {
     bool focused = GetForegroundWindow() == hwnd;
+    if (g_dogfight == 2) dogfight_focus_log(hwnd, focused);
     g_pads.set_targets(aim_targets());
     g_pads.poll(g_pad_settings, focused, g_menu_open);
+    if (g_dogfight == 2) dogfight_controls(focused);
     static bool blocked[Gamepads::MAX] = {}, fire_was[Gamepads::MAX] = {}, reload_was[Gamepads::MAX] = {};
     uint32_t connected = 0;
     for (int i = 0; i < Gamepads::MAX; i++)

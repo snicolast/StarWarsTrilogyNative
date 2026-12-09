@@ -13,6 +13,8 @@
 #include "r3d_state.h"
 #include "r3d_world.h"
 
+class NativeImages;
+
 struct R3DVertex {
     float pos[3];     // view space
     float nrm[3];     // view space (divided by model scale)
@@ -47,7 +49,8 @@ enum : uint32_t {
     R3D_EXPLOSION = 1 << 17,   // Star Wars Trilogy, EXPLOSIONS: ENHANCED: drawn by r3d.frag's explosion() (r3d_explosions.cpp)
     R3D_ACTOR = 1 << 18,
     R3D_HUD_LOWER = 1 << 21,   // with R3D_HUD_RIGHT: also 24 rows lower (Star Wars Trilogy's shield gauge)
-    R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the planets and the Death Star: the ships before them are not near)
+    R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the planets and the Death Star: the ships before them are not near);
+                               // without R3D_WORLD: a native scene's fixed things, shadowed by their own casters (R3DScene::casters)
     R3D_DEATH_STAR = 1 << 19,  // Star Wars Trilogy: the Death Star's surface (a lit and a dark side, lights at night)       // a model of the world turned its own way: dinosaurs, people, vehicles (rim light)
     R3D_SAND = 1 << 22,        // Star Wars Trilogy: the desert of the duel with Boba Fett (grain and ripples)
     R3D_VADER = 1 << 23,       // Star Wars Trilogy: Vader in his duel (gloss on the black of the suit and helmet)
@@ -118,6 +121,23 @@ struct R3DScene {
     };
     static constexpr int MAX_GLOWS = 8;
     std::vector<Glow> glows;
+    // A native scene's shadow casters (R3DNativeScene::casters) and where
+    // they stand in the view space of the last viewport, now and in the frame
+    // before: rows of a 3x4 matrix. The ray tracer keeps them in a structure
+    // of their own, built once
+    std::shared_ptr<const std::vector<float>> casters;
+    float casters_m[12] = {}, casters_was[12] = {};
+    float exposure_average = 0;   // R3DNativeScene::exposure_average
+    // A native scene's explosions (R3DNativeScene::blasts) in view space,
+    // now and in the frame before, and the node of the viewport they are in:
+    // r3d_swt_explosions draws them as it does the game's own
+    struct Blast {
+        float at[3], was[3];
+        float radius;
+        int frame;
+    };
+    std::vector<Blast> blasts;
+    uint32_t blast_viewport = 0;
 };
 
 class R3DSceneBuilder {
@@ -141,6 +161,14 @@ public:
     void set_view_wide(float f) { view_wide_ = f; }   // the 3D view's width over 4:3 (also where the game's culling is not widened)
     // Star Wars Trilogy, SKY: PROCEDURAL: Hoth's sky dome is not drawn (the procedural sky instead)
     void set_procedural_sky(bool on) { procedural_sky_ = on; }
+    // --view-model (debugging aid): these models alone before the camera, in
+    // place of the scene (yaw in degrees, NaN: turning; pitch in degrees)
+    void set_view_models(std::vector<uint32_t> models, float yaw, float pitch) {
+        view_models_ = std::move(models);
+        view_yaw_ = yaw, view_pitch_ = pitch;
+    }
+    // A native scene's own images (DOGFIGHT's cockpit): where their slots come from
+    void set_native_images(NativeImages* images) { images_ = images; }
 
 private:
     float stage_ms_[4] = {};
@@ -164,6 +192,9 @@ private:
     void node_ptr(uint32_t ptr, const Mat& m, const Attribs& a, int depth);
     void pointer_list(uint32_t addr, const Mat& m, const Attribs& a, int depth);
     void model(uint32_t addr, const Mat& m, const Attribs& a);
+    void view_models(const R3DViewport& v);
+    void native_items();
+    void native_fixed(R3DScene& out);
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out);
@@ -211,6 +242,21 @@ private:
     std::unordered_set<uint32_t> spinning_;   // instances that turned a lot since the previous frame
     std::unordered_map<uint32_t, uint32_t> instance_count_;
     uint32_t node_key_ = 0, viewport_key_ = 0;
+    std::vector<uint32_t> node_stack_;   // the nodes above the one being walked (model catalogue, r3d_catalog.h)
+    int viewport_priority_ = 0;
+    std::vector<uint32_t> view_models_;   // --view-model
+    float view_yaw_ = 0, view_pitch_ = 0;
+    bool view_drawn_ = false;
+    NativeImages* images_ = nullptr;
+    const R3DNativeScene* native_ = nullptr;   // the frame being built is the PC's own scene (R3DFrameState::native)
+    uint32_t native_viewport_ = 0;             // the viewport node its objects were drawn in
+    float native_view_was_[16] = {};           // its view in the frame before (where its explosions were)
+    uint64_t native_view_frame_ = 0;
+    std::shared_ptr<const std::vector<R3DNativeScene::Mesh>> fixed_src_;   // native_fixed: the meshes fixed_ was made from
+    std::vector<R3DVertex> fixed_;                                         // ... as vertices, kept from frame to frame
+    float fixed_m_[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};   // where they stood in the previous frame
+    std::vector<R3DNativeScene::Vertex> marks_was_;                        // the marks of that frame
+    uint64_t fixed_frame_ = 0;                                             // ... and which frame that was
     bool procedural_sky_ = false;
     float fov_widened_ = 1.0f;
     float view_wide_ = 1.0f;

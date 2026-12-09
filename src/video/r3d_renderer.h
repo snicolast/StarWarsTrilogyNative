@@ -63,6 +63,8 @@ public:
     // Procedural sky pictures (SkyPack), and with every set_layers which one each
     // back layer pixel shows (TileGen::SKY_COORDS_W x SKY_COORDS_H BGRA texels)
     void add_sky_pictures(const std::vector<RgbaImage>& images);
+    // A native scene's own images (native_images.h: DOGFIGHT's cockpit), by slot
+    void add_native_images(const std::vector<RgbaImage>& images);
     void set_sky_coords(const uint32_t* coords);
 
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
@@ -189,7 +191,8 @@ private:
     // w, h: the 3D image as drawn; up_w, up_h: as DLSS hands it on (the same but with DLSS upscaling)
     void ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
     void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                     const std::vector<uint8_t>& rgba);   // the slot's previous picture is freed
+                     const std::vector<uint8_t>& rgba,
+                     std::unordered_map<uint32_t, Image>& images);   // the slot's previous picture (in images) is freed
 
     // record(), pass by pass. Frame: what they all need; ComposePush: the
     // push constants of compose.frag (both defined in r3d_renderer.cpp)
@@ -313,7 +316,9 @@ private:
     int tex_y0_ = 0, tex_y1_ = 0;
 
     std::unordered_map<uint32_t, Image> overlay_images_;   // backdrop pictures by slot
+    std::unordered_map<uint32_t, Image> native_images_;    // a native scene's own images by slot (r3d.frag native_images)
     VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE, overlay_sampler_ = VK_NULL_HANDLE;
+    VkSampler native_sampler_ = VK_NULL_HANDLE;   // a native scene's images: trilinear, anisotropic, repeating
     VkDescriptorSetLayout r3d_set_layout_ = VK_NULL_HANDLE, compose_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     VkDescriptorSet r3d_set_ = VK_NULL_HANDLE, compose_set_ = VK_NULL_HANDLE;

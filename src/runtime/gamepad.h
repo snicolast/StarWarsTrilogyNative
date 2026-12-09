@@ -49,12 +49,24 @@ enum class PadKey { Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, Page,
 
 struct PadState {
     bool connected = false, has_gyro = false;
+    bool playstation = false;   // a DualShock or DualSense: cross, circle, square, triangle (DOGFIGHT's help draws them)
     std::string name;
     float aim_x = 0.5f, aim_y = 0.5f;   // sight, as a fraction of the original 4:3 screen
     bool aimed = false;                 // the sticks or the gyroscope moved it on purpose in the last poll
     bool fire = false, reload = false, event = false;  // held
     bool start = false, back = false;   // pressed since the last poll
     double last_used = -1e9;            // seconds (poll clock) of its last input
+    // Flying (DOGFIGHT): the sticks as they are held, -1..1 with their dead
+    // zone (left x, y, right x, y; a flight stick: its x, y and twist), the
+    // engines (shoulder buttons: slower, faster) 0 or 1, and a flight stick's throttle lever 0..1 (has_throttle)
+    float fly[4] = {}, fly_triggers[2] = {}, fly_throttle = 0;
+    bool fly_fire = false;   // DOGFIGHT's cannons: right trigger (the shoulder buttons are its throttle); a flight stick's trigger
+    bool fly_accept = false;   // ... its question and cards: A (not a shot: going on from a card fired once)
+    bool fly_back = false;     // ... and back out of its question and records: B
+    bool fly_drift = false;    // ... and its braking turn: left trigger; a flight stick's fourth button
+    bool fly_view = false;     // ... and its cockpit shown or hidden: Y; a flight stick's third button
+    bool fly_lock = false;   // DOGFIGHT's target lock: X; a flight stick's second button
+    bool has_throttle = false;
 };
 
 class Gamepads {

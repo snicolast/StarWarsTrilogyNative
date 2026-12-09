@@ -18,6 +18,7 @@
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
 #include "rays.frag.h"
+#include "native_images.h"
 #include "tilegen.h"
 #include "../runtime/env_switches.h"
 
@@ -64,7 +65,7 @@ struct AtmosphereUniform {
     float day_sky[4];     // x 1 = Hoth's procedural sky in place of its sky dome
     float day_rect[4];    // the world viewport's rectangle in the 3D image (fractions)
     float glow[R3DScene::MAX_GLOWS * 12];   // lights of glowing things (R3DScene::glows): a + radius, b + strength, colour
-    float glow_info[4];   // x: how many
+    float glow_info[4];   // x: how many; y: traced ambient occlusion of the scene's fixed things
 };
 static_assert(R3DScene::MAX_GLOWS == 8, "atmosphere.glsl's glow[] holds 8 lights (3 vec4 each)");
 
@@ -327,6 +328,8 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     si.maxAnisotropy = std::min(16.0f, props.limits.maxSamplerAnisotropy);
     si.maxLod = VK_LOD_CLAMP_NONE;
     if (vkCreateSampler(dev_, &si, nullptr, &overlay_sampler_) != VK_SUCCESS) return fail("the samplers");
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;   // (mirroring: in the shader)
+    if (vkCreateSampler(dev_, &si, nullptr, &native_sampler_) != VK_SUCCESS) return fail("the samplers");
 
     // Ray tracing, when the GPU has it: its acceleration structure is built once
     // empty here, so the descriptors always point at a valid one
@@ -335,8 +338,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     // Descriptor sets: texture RAM for the 3D pass; 3D image + two 2D layers for composition;
     // both also see the atmosphere parameters
     // (3: the 2D back layer, which the distance haze fades the far scenery into)
-    VkDescriptorSetLayoutBinding b0[7] = {
+    // (1: a native scene's own images, DOGFIGHT's cockpit: native_images.h)
+    VkDescriptorSetLayoutBinding b0[8] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, R3D_NATIVE_SLOTS, VK_SHADER_STAGE_FRAGMENT_BIT},
         {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},
         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},   // sun shadow map
@@ -344,7 +349,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         {6, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT},   // ray tracing: the world
         {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT},   // ray tracing: cut-out triangles
     };
-    const uint32_t r3d_bindings = rt_.ready() ? 7 : 5;
+    const uint32_t r3d_bindings = rt_.ready() ? 8 : 6;
     VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     li.bindingCount = r3d_bindings;
     li.pBindings = b0;
@@ -388,7 +393,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         return fail("the AO descriptor layout");
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 36 + overlay_slots_},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 36 + overlay_slots_ + R3D_NATIVE_SLOTS},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
@@ -499,7 +504,11 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     init_log("placeholder pictures");
     if (no_indexing_) {   // nothing may be left unwritten: a clear pixel in the one slot of the array
         const std::vector<uint8_t> clear(4, 0);
-        upload_slot(compose_set_, 3, overlay_sampler_, 0, 1, 1, clear);
+        upload_slot(compose_set_, 3, overlay_sampler_, 0, 1, 1, clear, overlay_images_);
+    }
+    {   // a native scene's images: a white pixel in each slot until it has its own
+        const std::vector<uint8_t> white(4, 255);
+        for (uint32_t i = 0; i < R3D_NATIVE_SLOTS; i++) upload_slot(r3d_set_, 1, native_sampler_, i, 1, 1, white, native_images_);
     }
     init_log("pipelines (the driver compiles the shaders)");
     starting_ = true;
@@ -949,7 +958,7 @@ void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0,
 }
 
 void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                              const std::vector<uint8_t>& rgba) {
+                              const std::vector<uint8_t>& rgba, std::unordered_map<uint32_t, Image>& images) {
     {
         uint32_t mips = 1;
         while ((std::max(w, h) >> mips) > 0) mips++;
@@ -1031,20 +1040,28 @@ void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler s
         wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         wr.pImageInfo = &info;
         // The slot's previous picture is no longer needed
-        auto old = overlay_images_.find(slot);
-        if (old != overlay_images_.end()) {
+        auto old = images.find(slot);
+        if (old != images.end()) {
             vkDeviceWaitIdle(dev_);   // frames in flight may still read it
             destroy_image(old->second);
         }
         vkUpdateDescriptorSets(dev_, 1, &wr, 0, nullptr);
-        overlay_images_[slot] = img;
+        images[slot] = img;
     }
 }
 
 void R3DRenderer::add_sky_pictures(const std::vector<RgbaImage>& images) {
     for (const RgbaImage& src : images)
         if (src.slot < overlay_slots_)
-            upload_slot(compose_set_, 3, overlay_sampler_, src.slot, src.w, src.h, src.rgba);
+            upload_slot(compose_set_, 3, overlay_sampler_, src.slot, src.w, src.h, src.rgba, overlay_images_);
+}
+
+// (each slot already holds a placeholder: replacing it waits for the GPU, which
+// is no matter here, as these come while a stage loads behind the menu)
+void R3DRenderer::add_native_images(const std::vector<RgbaImage>& images) {
+    for (const RgbaImage& src : images)
+        if (src.slot >= 1 && src.slot <= R3D_NATIVE_SLOTS && size_t(src.w) * src.h * 4 == src.rgba.size())
+            upload_slot(r3d_set_, 1, native_sampler_, src.slot - 1, src.w, src.h, src.rgba, native_images_);
 }
 
 // The background layers continue beside the 4:3 area only while the 3D
@@ -1431,6 +1448,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             o[8] = g.color[0], o[9] = g.color[1], o[10] = g.color[2], o[11] = 0;
         }
         u.glow_info[0] = float(n);
+        // Ray traced ambient occlusion inside a native scene's fixed things (DOGFIGHT's cockpit)
+        u.glow_info[1] = rt_ao_ && scene_ && scene_->casters ? std::min(ao_strength_, 1.0f) * 0.85f : 0.0f;
     }
     {   // the trench's fade into the dark (r3d_share_world), eased in and out
         float target = w && w->depth_fade > 0 ? 1.0f : 0.0f;
@@ -1515,6 +1534,10 @@ void R3DRenderer::record_uploads(const Frame& f) {
 void R3DRenderer::record_ray_tracing(const Frame& f) {
     if (!rt_frame_ || !rt_world_) return;
     rt_.prepare(*scene_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f, rt_ao_);
+    // A native scene's own casters (DOGFIGHT's cockpit): where they stand in this image
+    float fixed_m[12];
+    for (int i = 0; i < 12; i++) fixed_m[i] = scene_->casters_was[i] + (scene_->casters_m[i] - scene_->casters_was[i]) * interp_;
+    rt_.set_fixed(scene_->casters, fixed_m);
     if (rt_.generation() != rt_generation_) {
         rt_generation_ = rt_.generation();
         VkDescriptorBufferInfo cut{rt_.cutouts(), 0, VK_WHOLE_SIZE};
@@ -2108,6 +2131,7 @@ void R3DRenderer::record_exposure(const Frame& f, const ComposePush& pc) {
         vkCmdSetScissor(cmd, 0, 1, &eb);
         ComposePush ep = pc;
         ep.sky[3] = 2;   // measure mode
+        ep.sky[1] = scene_ ? scene_->exposure_average : 0.0f;
         vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ep), &ep);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);
@@ -2349,5 +2373,6 @@ void R3DRenderer::shutdown() {
                         &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &rays_a_, &rays_b_, &exposure_, &diff_a_, &diff_b_})
         destroy_image(*img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
+    for (auto& [slot, img] : native_images_) destroy_image(img);
     for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &atmosphere_uniform_}) destroy_buffer(*b);
 }

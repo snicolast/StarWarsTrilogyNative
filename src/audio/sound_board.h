@@ -27,6 +27,10 @@ public:
     }
     // Frame log: SCSP and DSB2 time of the last frame, MIDI bytes since the last call
     void frame_times(double& scsp, double& dsb, uint32_t& midi) { scsp = last_scsp_ms_, dsb = last_dsb_ms_, midi = midi_bytes_, midi_bytes_ = 0; }
+    void hold_music(bool on) { dsb_.hold(on); }   // Dsb2::hold
+    void play_music(int track) { dsb_.play(track); }   // Dsb2::play
+    void music_level(float l) { dsb_.level(l); }       // Dsb2::level
+    void quiet_loops(bool on) { Scsp::quiet_loops(on); }   // Scsp::quiet_loops
     void set_music_gain(float g) { music_gain_ = g; }   // like set_volume: 0..10, 5 = as on the cabinet
     // Runs the sound board for one PowerPC frame (keeps 44.1 kHz in sync)
     void run_frame(double frame_hz);

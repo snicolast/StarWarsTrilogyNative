@@ -130,6 +130,7 @@ struct ExplosionSlot {
     int age = 0;          // frames since key-on
     float pan = 0;        // -1 left .. 1 right
     float low = 0;        // one-pole low-pass state, for the low boost
+    bool loud = false;    // DOGFIGHT's kill: as a near one, and louder still
 };
 ExplosionSlot g_expl[2][32];
 // +12 dB on the direct level, and half the TL (the game's distance
@@ -453,6 +454,7 @@ void Scsp::start_slot(int s) {
     ExplosionSlot& ex = g_expl[master_ ? 0 : 1][s];
     ex = ExplosionSlot{};
     ex.on = explosion_sound_enabled() && explosion_sound_is_sample(ram_, ram_mask_, sl.base);
+    ex.loud = ex.on && explosion_sound_take_loud();
     if (sndlog()) {
         int chip = master_ ? 0 : 1;
         log_voice_end(chip, s, common_[C_MVOL]);
@@ -722,10 +724,13 @@ void Scsp::dsp_step() {
 void Scsp::render(float& left, float& right) {
     const Tables& t = tables();
     int32_t l = 0, r = 0;
+    if (master_ && loops_gain_ != (loops_quiet_ ? 0.0f : 1.0f))   // (over 0.3 s: no click)
+        loops_gain_ = std::clamp(loops_gain_ + (loops_quiet_ ? -1.0f : 1.0f) / (0.3f * 44100.0f), 0.0f, 1.0f);
     for (int s = 0; s < 32; s++) {
         int32_t sample = slot_sample(s);
         stack_ptr_ = (stack_ptr_ + 1) & 63;
         if (!slots_[s].active && sample == 0) continue;
+        if (loops_gain_ < 1.0f && (sreg(s, 0) >> 5 & 3)) sample = int32_t(float(sample) * loops_gain_);   // (quiet_loops)
         uint16_t w6 = sreg(s, 6), w10 = sreg(s, 10), w11 = sreg(s, 11);
         int tl = w6 & 0xFF;
         int disdl = (w11 >> 13) & 7, dipan = (w11 >> 8) & 0x1F;
@@ -735,6 +740,7 @@ void Scsp::render(float& left, float& right) {
             ex.low += kExplosionLowK * (float(sample) - ex.low);
             float x = float(sample) + kExplosionLowGain * ex.low;
             int etl = tl / 2, edl = std::min(disdl + kExplosionDisdl, 7);
+            if (ex.loud) etl = std::min(etl, 4), edl = std::min(edl + 1, 7);   // (TL 8 is the game's nearest)
             float gl, gr;
             if (ex.placed && ex.pan <= 1) {
                 float g = float(t.pan4l[etl][0][edl]) * (1.0f / 4096.0f);

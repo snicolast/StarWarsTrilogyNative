@@ -2,13 +2,16 @@
 
 #include <chrono>
 
+#include "r3d_catalog.h"
 #include "r3d_explosions.h"
+#include "native_images.h"
 #include "r3d_screen.h"
 #include "../runtime/env_switches.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #ifdef _WIN32
@@ -90,6 +93,7 @@ uint32_t R3DSceneBuilder::model_word(uint32_t addr) const {
 
 void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     rd_.reset(state);
+    native_ = state.native.get();
     out_ = &out;
     keys_.clear();
     instance_count_.clear();
@@ -97,10 +101,16 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     out.vertices.clear();
     out.viewports.clear();
     out.glows.clear();
+    out.casters.reset();
+    out.blasts.clear();
+    out.blast_viewport = 0;
+    out.exposure_average = native_ ? native_->exposure_average : 0;
     out.frame = state.frame;
     out.polygons = 0;
     visited_viewports_.clear();
     viewport_instances_.clear();
+    node_stack_.clear();
+    view_drawn_ = false;
     using clock = std::chrono::steady_clock;
     auto ms = [](clock::time_point a, clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
     auto t0 = clock::now();
@@ -146,10 +156,32 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     r3d_anchor_swt_hud(out);
     r3d_hide_wires(out);
     out.sky_dome_hidden = procedural_sky_ && r3d_hide_sky_dome(out);
+    // A native scene under the procedural space: the set's star field is not
+    // drawn (the renderer leaves it out), only looked at above. Its 23000
+    // triangles were near half of the pairing below and of what goes to the
+    // GPU each frame, and DOGFIGHT's frames were ready late for it
+    if (native_ && procedural_sky_ && !out.viewports.empty() && out.viewports.front().stars) {
+        R3DViewport& stars = out.viewports.front();
+        const uint32_t from = stars.opaque_first, n = stars.opaque_count + stars.trans_count;
+        if (stars.trans_first == from + stars.opaque_count && size_t(from) + n <= out.vertices.size() &&
+            keys_.size() == out.vertices.size()) {
+            out.vertices.erase(out.vertices.begin() + from, out.vertices.begin() + from + n);
+            keys_.erase(keys_.begin() + from, keys_.begin() + from + n);
+            for (R3DViewport& v : out.viewports) {
+                if (&v == &stars) continue;
+                if (v.opaque_first >= from + n) v.opaque_first -= n;
+                if (v.trans_first >= from + n) v.trans_first -= n;
+            }
+            stars.opaque_count = stars.trans_count = 0;
+            stars.trans_first = from;
+        }
+    }
     auto t3 = clock::now();
     link_previous(out);
     r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
+    if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
+    if (r3d_catalog_on()) r3d_catalog_frame(state.frame);
     stage_ms_[0] = ms(t0, t1), stage_ms_[1] = ms(t1, t2), stage_ms_[2] = ms(t2, t3), stage_ms_[3] = ms(t3, t4);
 }
 
@@ -393,6 +425,7 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
     if (!(w0 & 0x20)) {
         R3DViewport v;
         v.priority = (w0 >> 3) & 3;
+        viewport_priority_ = v.priority;
         v.node = addr;
         for (int i = 0; i < 12; i++) v.frustum[i] = vp(0x08 + uint32_t(i));
         v.w = float(vp(0x14) & 0xFFFF) / 4.0f;
@@ -427,11 +460,34 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         p[9] = -(t + b) / (t - b);
         p[14] = near_z;
         p[11] = -1;
+        // A native scene with a field of view of its own (DOGFIGHT's cockpit
+        // needs a wider one): the same for every full-screen view of the set
+        // below the HUD, the stars too
+        if (native_ && native_->fov > 1 && native_->fov < 170 && v.priority < 3 && v.w >= 495 && v.h >= 380 && p[5] != 0) {
+            float k = 1.0f / std::tan(native_->fov * 3.14159265f / 360.0f) / std::fabs(p[5]);
+            p[0] *= k;
+            p[5] *= k;
+        }
 
         v.sun[0] = vpf(0x05);
         v.sun[1] = -vpf(0x06);
         v.sun[2] = -vpf(0x04);
         v.sun_intensity = std::clamp(vpf(0x07), 0.0f, 1.0f);
+        // A native scene: the set's camera stood as the native camera does
+        // with its axes on the world's, so what the set gives in view space
+        // (the sun, the stars' orientation) turns by the native camera's
+        // rotation since: view = D * A^T * world, D = diag(1, -1, -1), so
+        // turn = D * A^T * D
+        float native_turn[16];
+        if (native_) {
+            static const float D[3] = {1, -1, -1};
+            memset(native_turn, 0, 64);
+            native_turn[15] = 1;
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) native_turn[c * 4 + r] = D[r] * native_->cam_axes[r * 3 + c] * D[c];
+            float s[3] = {v.sun[0], v.sun[1], v.sun[2]};
+            for (int r = 0; r < 3; r++) v.sun[r] = native_turn[r] * s[0] + native_turn[4 + r] * s[1] + native_turn[8 + r] * s[2];
+        }
         v.ambient = float((vp(0x24) >> 8) & 0xFF) / 255.0f;
         uint32_t fc = vp(0x22);
         v.fog_color[0] = float((fc >> 16) & 0xFF) / 255.0f;
@@ -480,6 +536,10 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         Mat m0 = matrix(0);
         Mat base{};
         M4::mul(c.m, m0.m, base.m);
+        if (native_) {   // (the stars: they turn with the native camera)
+            Mat set = base;
+            M4::mul(native_turn, set.m, base.m);
+        }
         coord_sys_ = base;
         coord_sys_.m[12] = coord_sys_.m[13] = coord_sys_.m[14] = 0;
 
@@ -489,7 +549,14 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         trans_keys_.clear();
         viewport_key_ = addr;
         instances_.clear();
-        node_ptr(vp(0x02), base, Attribs{}, 0);
+        bool own = native_ || !view_models_.empty();   // the PC's own scene in place of the game's (the stars stay)
+        bool first_full = !view_drawn_ && v.priority < 3 && v.w >= 495 && v.h >= 380;
+        if (!own || v.priority == 0) node_ptr(vp(0x02), base, Attribs{}, 0);
+        else if (first_full && native_) {
+            native_items();
+            v.sun_intensity *= native_->sun;
+        }
+        else if (first_full) view_models(v);
         v.build_index = uint32_t(viewport_instances_.size());
         viewport_instances_.push_back(std::move(instances_));
         instances_.clear();
@@ -508,6 +575,315 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
 
     uint32_t next = vp(1);
     if (next != 0x01000000 && (next & 0xFFFFFF)) viewport(next & 0xFFFFFF, depth + 1);
+}
+
+// A native scene's objects (R3DNativeScene), in the first full-screen viewport
+// of the set: GL view = D * [A^T | -A^T * pos] * model-to-world
+void R3DSceneBuilder::native_items() {
+    view_drawn_ = true;
+    native_viewport_ = viewport_key_;
+    const float* a = native_->cam_axes;
+    const float* p = native_->cam_pos;
+    static const float D[3] = {1, -1, -1};
+    Mat view{};
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) view.m[c * 4 + r] = D[r] * a[r * 3 + c];
+        view.m[12 + r] = -D[r] * (a[r * 3] * p[0] + a[r * 3 + 1] * p[1] + a[r * 3 + 2] * p[2]);
+    }
+    view.m[15] = 1;
+    uint32_t saved = node_key_;
+    for (const R3DNativeScene::Item& it : native_->items) {
+        Mat m{};
+        M4::mul(view.m, it.m, m.m);
+        node_key_ = r3d_mix_key(0xD06F1647u, it.key);   // the object's own path, whatever is drawn before it
+        for (int i = 0; i < it.count; i++) model(it.models[i], m, Attribs{});
+    }
+    node_key_ = saved;
+
+    // Its streaks of light: each a strip facing the eye in the translucent
+    // list (they cast no shadows), never thinner than a couple of pixels
+    auto to_view = [](const float* t, const float* q, float* o) {
+        for (int r = 0; r < 3; r++) o[r] = t[r] * q[0] + t[4 + r] * q[1] + t[8 + r] * q[2] + t[12 + r];
+    };
+    for (const R3DNativeScene::Beam& beam : native_->beams) {
+        float a[3], b[3];
+        to_view(view.m, beam.a, a);
+        to_view(view.m, beam.b, b);
+        if (a[2] > -0.5f && b[2] > -0.5f) continue;   // behind the eye
+        float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, mid[3] = {(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2};
+        float side[3] = {d[1] * mid[2] - d[2] * mid[1], d[2] * mid[0] - d[0] * mid[2], d[0] * mid[1] - d[1] * mid[0]};
+        float len = std::sqrt(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+        if (len < 1e-6f) side[0] = 1, side[1] = side[2] = 0, len = 1;
+        // As the game draws its own bolts: a solid body in its colour ending
+        // in a point, and a thin yellow line along its middle. Its tail
+        // narrows and fades out: seen from behind, as its own pilot sees
+        // it, a blunt end near the eye looked cut off
+        float waist[3], neck[3];   // where the tail ends, and where the point begins
+        for (int c = 0; c < 3; c++) waist[c] = a[c] + d[c] * 0.4f, neck[c] = a[c] + d[c] * 0.9f;
+        auto half = [&](const float* at) {
+            float far = std::sqrt(at[0] * at[0] + at[1] * at[1] + at[2] * at[2]);
+            return std::max(beam.width, beam.least * far) * 0.5f / len;
+        };
+        auto corner = [&](const float* at, float off, uint32_t color) {
+            R3DVertex q{};
+            for (int c = 0; c < 3; c++) q.pos[c] = q.prev[c] = at[c] + side[c] * off;
+            q.nrm[2] = 1;
+            q.color = color;
+            q.flags = R3D_LUMINOUS;
+            return q;
+        };
+        const uint32_t rgb = beam.color & 0x00FFFFFFu, body = rgb | 0xFF000000u, yellow = beam.plain ? rgb : 0x0050E6FFu, line = yellow | 0xFF000000u;
+        const float wa = half(a) * 0.3f, ww = half(waist), wn = half(neck), la = wa * 0.12f, lw = ww * 0.12f, lb = half(b) * 0.12f;
+        const R3DVertex strip[27] = {
+            corner(a, -wa, rgb), corner(waist, -ww, body), corner(waist, ww, body),
+            corner(a, -wa, rgb), corner(waist, ww, body), corner(a, wa, rgb),
+            corner(waist, -ww, body), corner(neck, -wn, body), corner(neck, wn, body),
+            corner(waist, -ww, body), corner(neck, wn, body), corner(waist, ww, body),
+            corner(neck, -wn, body), corner(b, 0, body), corner(neck, wn, body),
+            corner(a, -la, yellow), corner(waist, -lw, line), corner(waist, lw, line),
+            corner(a, -la, yellow), corner(waist, lw, line), corner(a, la, yellow),
+            corner(waist, -lw, line), corner(b, -lb, line), corner(b, lb, line),
+            corner(waist, -lw, line), corner(b, lb, line), corner(waist, lw, line),
+        };
+        for (int k = 0; k < 27; k++) {
+            trans_.push_back(strip[k]);
+            // (a key of its own: the next frame finds where each corner was)
+            trans_keys_.push_back(0xBEA3000000000000ull | uint64_t(beam.key) << 8 | uint64_t(k));
+        }
+    }
+    // Its explosions, for r3d_swt_explosions: where each is in this view and
+    // where it was in the last one
+    const bool follows = out_->frame == native_view_frame_ + 1;
+    for (const R3DNativeScene::Blast& blast : native_->blasts) {
+        R3DScene::Blast o{};
+        to_view(view.m, blast.pos, o.at);
+        to_view(follows ? native_view_was_ : view.m, blast.pos, o.was);
+        o.radius = blast.radius;
+        o.frame = blast.frame;
+        out_->blasts.push_back(o);
+    }
+    out_->blast_viewport = viewport_key_;
+    memcpy(native_view_was_, view.m, sizeof(native_view_was_));
+    native_view_frame_ = out_->frame;
+}
+
+// A native scene's things fixed to the camera (R3DNativeScene::fixed and
+// lights: DOGFIGHT's cockpit and its screen), in a viewport of their own
+// after every other: the scene's projection, the HUD's priority (drawn last,
+// over a cleared depth: nothing of the world comes before them, and the
+// world's ambient occlusion and atmosphere leave them alone). They do not
+// move on the screen, so they need no pairing with the previous frame.
+void R3DSceneBuilder::native_fixed(R3DScene& out) {
+    if ((!native_->fixed || native_->fixed->empty()) && native_->lights.empty() && native_->holo.empty() && native_->marks.empty()) return;
+    const R3DViewport* scene = nullptr;
+    for (const R3DViewport& v : out.viewports)
+        if (v.node == native_viewport_) scene = &v;
+    if (!scene) return;
+    R3DViewport v;
+    memcpy(v.proj, scene->proj, sizeof(v.proj));
+    v.priority = 3;
+    v.x = scene->x, v.y = scene->y, v.w = scene->w, v.h = scene->h;
+    v.node = scene->node;
+    v.build_index = UINT32_MAX;   // (no models of the game's in it)
+    // Lit by the set's sun over a floor, so the side away from the sun is not
+    // black. R3D_NO_SHADOW without R3D_WORLD: with ray tracing the sun's
+    // shadows on them are those of the scene's casters (r3d.frag)
+    const float* sun = scene->sun;
+    float sun_len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    for (int i = 0; i < 3; i++) v.sun[i] = sun_len > 0 ? sun[i] / sun_len : 0;
+    const float floor = native_->fixed_light[0];
+    v.sun_intensity = sun_len > 0 ? native_->fixed_light[1] : 0;
+    v.ambient = floor;
+
+    // They stand where the scene says now, and stood where it said in the
+    // frame before (the display goes from one to the other)
+    const float* m = native_->fixed_m;
+    const bool follows = out.frame == fixed_frame_ + 1;
+    const float* was = follows ? fixed_m_ : m;
+    auto place = [](const float* t, const float* p, float* o) {
+        for (int r = 0; r < 3; r++) o[r] = t[r] * p[0] + t[4 + r] * p[1] + t[8 + r] * p[2] + t[12 + r];
+    };
+    auto turn = [](const float* t, const float* p, float* o) {
+        for (int r = 0; r < 3; r++) o[r] = t[r] * p[0] + t[4 + r] * p[1] + t[8 + r] * p[2];
+    };
+
+    if (fixed_src_ != native_->fixed) {
+        fixed_src_ = native_->fixed;
+        fixed_.clear();
+        if (fixed_src_)
+            for (const R3DNativeScene::Mesh& mesh : *fixed_src_) {
+                uint32_t slot = !mesh.texture.empty() && images_ ? images_->add_file(mesh.texture) : 0;
+                for (const R3DNativeScene::Vertex& q : mesh.verts) {
+                    R3DVertex o{};
+                    memcpy(o.uv, q.uv, 8);
+                    o.color = q.color;
+                    o.flags = R3D_NO_SHADOW | (slot ? R3D_TEXTURED : 0);
+                    o.tex = slot ? r3d_native_tex(slot) : 0;
+                    fixed_.push_back(o);
+                }
+            }
+    }
+    if (fixed_src_) {
+        size_t i = 0;
+        for (const R3DNativeScene::Mesh& mesh : *fixed_src_)
+            for (const R3DNativeScene::Vertex& q : mesh.verts) {
+                R3DVertex& o = fixed_[i++];
+                place(m, q.pos, o.pos);
+                place(was, q.pos, o.prev);
+                turn(m, q.nrm, o.nrm);
+            }
+    }
+
+    auto& verts = out.vertices;
+    v.opaque_first = uint32_t(verts.size());
+    verts.insert(verts.end(), fixed_.begin(), fixed_.end());
+    // The lamps: their image where its alpha is solid, glowing, as bright as
+    // their colour says (R3D_FIXED_SHADE on a luminous polygon: 1 + shade + the viewport's ambient)
+    uint32_t lamp_slot = !native_->lamps.empty() && !native_->lamp_texture.empty() && images_ ? images_->add_file(native_->lamp_texture) : 0;
+    if (lamp_slot)
+        for (const R3DNativeScene::Vertex& q : native_->lamps) {
+            R3DVertex o{};
+            place(m, q.pos, o.pos);
+            place(was, q.pos, o.prev);
+            memcpy(o.uv, q.uv, 8);
+            o.color = 0xFFFFFFFFu;
+            o.shade = float(q.color & 0xFF) / 255.0f - 1.0f - floor;
+            o.flags = R3D_TEXTURED | R3D_ALPHA_TEST | R3D_LUMINOUS | R3D_FIXED_SHADE;
+            o.tex = r3d_native_tex(lamp_slot);
+            verts.push_back(o);
+        }
+    for (const R3DNativeScene::Vertex& q : native_->lights) {
+        R3DVertex o{};
+        place(m, q.pos, o.pos);
+        place(was, q.pos, o.prev);
+        o.color = q.color;
+        o.shade = -floor;   // (its colour as it is)
+        o.flags = R3D_LUMINOUS | R3D_FIXED_SHADE;
+        verts.push_back(o);
+    }
+    // The marks: where the scene says, with no sway; from where they were in
+    // the frame before when they are the same ones
+    {
+        const bool same = follows && marks_was_.size() == native_->marks.size();
+        for (size_t i = 0; i < native_->marks.size(); i++) {
+            const R3DNativeScene::Vertex& q = native_->marks[i];
+            R3DVertex o{};
+            memcpy(o.pos, q.pos, 12);
+            memcpy(o.prev, same ? marks_was_[i].pos : q.pos, 12);
+            o.color = q.color;
+            o.shade = -floor;
+            o.flags = R3D_LUMINOUS | R3D_FIXED_SHADE;
+            verts.push_back(o);
+        }
+        marks_was_ = native_->marks;
+    }
+    v.opaque_count = uint32_t(verts.size()) - v.opaque_first;
+    v.trans_first = uint32_t(verts.size());
+    // The lamps' halos: see-through, the colour of the lamps' image where
+    // each says, as solid as its vertices' alpha
+    if (lamp_slot)
+        for (const R3DNativeScene::Vertex& q : native_->halos) {
+            R3DVertex o{};
+            place(m, q.pos, o.pos);
+            place(was, q.pos, o.prev);
+            memcpy(o.uv, q.uv, 8);
+            o.color = q.color;
+            o.shade = -floor;
+            o.flags = R3D_TEXTURED | R3D_LUMINOUS | R3D_FIXED_SHADE;
+            o.tex = r3d_native_tex(lamp_slot);
+            verts.push_back(o);
+        }
+    for (const R3DNativeScene::Vertex& q : native_->holo) {
+        R3DVertex o{};
+        place(m, q.pos, o.pos);
+        place(was, q.pos, o.prev);
+        o.color = q.color;
+        o.shade = -floor;
+        o.spec = native_->holo_time;
+        o.flags = R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_NO_SHADOW;   // (untextured, luminous, not of the world: a hologram to r3d.frag)
+        verts.push_back(o);
+    }
+    v.trans_count = uint32_t(verts.size()) - v.trans_first;
+    out.polygons += (v.opaque_count + v.trans_count) / 3;
+    out.viewports.push_back(v);
+    // Their light on what is near (the shader's glow lights: the lightsabres' in the duels)
+    for (const R3DNativeScene::Glow& g : native_->glows) {
+        if (out.glows.size() >= size_t(R3DScene::MAX_GLOWS)) break;
+        R3DScene::Glow o{};
+        place(m, g.pos, o.a);
+        memcpy(o.b, o.a, 12);
+        memcpy(o.color, g.color, 12);
+        o.radius = g.radius;
+        o.strength = g.strength;
+        out.glows.push_back(o);
+    }
+    if (native_->casters && !native_->casters->empty() && fixed_src_) {
+        out.casters = native_->casters;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 4; c++) out.casters_m[r * 4 + c] = m[c * 4 + r], out.casters_was[r * 4 + c] = was[c * 4 + r];
+    }
+    memcpy(fixed_m_, m, sizeof(fixed_m_));
+    fixed_frame_ = out.frame;
+}
+
+// --view-model (debugging aid): the models asked for, alone before the
+// camera of the first full-screen viewport of the scene (the stars, priority
+// 0, stay; everything else is left out), turned and as far away as fills the view
+void R3DSceneBuilder::view_models(const R3DViewport& v) {
+    view_drawn_ = true;
+    const float DEG = 3.14159265f / 180.0f;
+    float yaw = view_yaw_;
+    if (!std::isfinite(yaw)) {   // none given: a turn every 8 seconds (a scene built once, as --replay's, stays still)
+        using clock = std::chrono::steady_clock;
+        static const clock::time_point start = clock::now();
+        yaw = std::chrono::duration<float>(clock::now() - start).count() * 45.0f;
+    }
+    float cy = std::cos(yaw * DEG), sy = std::sin(yaw * DEG), cp = std::cos(view_pitch_ * DEG), sp = std::sin(view_pitch_ * DEG);
+    // GL view = T * Rx(pitch) * Ry(yaw) * C. C: the models' own axes to GL. The
+    // ships point along their z with y up and x to the left (seen with the
+    // viewport's C, which is for the camera's matrix, they stood on their
+    // noses): turned half a turn about y, so they are seen from behind, upright
+    float ry[16] = {cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1};
+    float rx[16] = {1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, 0, 1};
+    float cm[16] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1};
+    Mat r{}, m{};
+    M4::mul(rx, ry, r.m);
+    M4::mul(r.m, cm, m.m);
+    for (uint32_t addr : view_models_) model(addr, m, Attribs{});
+    // Centred on its bounding box, at the distance where its sphere fits the view
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (auto* list : {&opaque_, &trans_})
+        for (const R3DVertex& p : *list)
+            for (int i = 0; i < 3; i++) lo[i] = std::min(lo[i], p.pos[i]), hi[i] = std::max(hi[i], p.pos[i]);
+    if (opaque_.empty() && trans_.empty()) {
+        static bool told = false;
+        if (!told) printf("[view] nothing drawn (no polygons at those addresses)\n");
+        told = true;
+        return;
+    }
+    float centre[3], radius = 0;
+    for (int i = 0; i < 3; i++) centre[i] = (lo[i] + hi[i]) * 0.5f;
+    for (auto* list : {&opaque_, &trans_})
+        for (const R3DVertex& p : *list) {
+            float d[3] = {p.pos[0] - centre[0], p.pos[1] - centre[1], p.pos[2] - centre[2]};
+            radius = std::max(radius, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+        }
+    float narrow = std::max(std::fabs(v.proj[0]), std::fabs(v.proj[5]));
+    float dist = 1.15f * radius * std::sqrt(1.0f + narrow * narrow);
+    for (auto* list : {&opaque_, &trans_})
+        for (R3DVertex& p : *list) {
+            p.pos[0] -= centre[0], p.pos[1] -= centre[1];
+            p.pos[2] += -dist - centre[2];
+        }
+    for (R3DInstance& in : instances_) in.origin[0] -= centre[0], in.origin[1] -= centre[1], in.origin[2] += -dist - centre[2];
+    static bool told = false;
+    if (!told) {
+        printf("[view] %zu model(s): %zu polygons, radius %.2f, size %.2f x %.2f x %.2f (view x, y, z), seen from %.2f\n",
+               view_models_.size(), out_->polygons, radius, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], dist);
+        for (const R3DInstance& in : instances_) printf("[view]   model %06X: %u polygons\n", in.start & 0xFFFFFF, in.polygons);
+        fflush(stdout);
+        told = true;
+    }
 }
 
 void R3DSceneBuilder::node_ptr(uint32_t ptr, const Mat& m, const Attribs& a, int depth) {
@@ -548,6 +924,12 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
         ~KeyScope() { key = saved; }
     } key_scope{node_key_, node_key_};
     node_key_ = r3d_mix_key(node_key_, addr);
+    // The nodes above the models drawn from here (the model catalogue)
+    struct ParentScope {
+        std::vector<uint32_t>& stack;
+        ~ParentScope() { stack.pop_back(); }
+    } parent_scope{node_stack_};
+    node_stack_.push_back(addr);
 
     if (w[0] & 0x04)
         color_table_ = ((w[3] >> 19) | ((w[7] >> 28) << 13) | ((w[8] >> 25) << 17)) & 0x0FFFFF;
@@ -840,5 +1222,22 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
         in.path = path;
         in.start = start_addr;
         instances_.push_back(in);
+        if (r3d_catalog_on()) {
+            uint32_t parents[4];
+            R3DCatalogModel c;
+            c.model = start_addr;
+            c.polygons = drawn;
+            c.priority = viewport_priority_;
+            c.viewport = viewport_key_;
+            c.tex_x = a.tex_x, c.tex_y = a.tex_y, c.page = a.page;
+            c.model_scale = a.model_scale;
+            c.matrix_scale = std::sqrt(m.m[0] * m.m[0] + m.m[1] * m.m[1] + m.m[2] * m.m[2]);
+            for (int i = 0; i < 3; i++) c.origin[i] = m.m[12 + i];
+            for (; c.parent_count < 4 && c.parent_count < int(node_stack_.size()); c.parent_count++)
+                parents[c.parent_count] = node_stack_[node_stack_.size() - 1 - c.parent_count];
+            c.parents = parents;
+            r3d_catalog_add(c, opaque_.data() + opaque_from, uint32_t(opaque_.size()) - opaque_from, trans_.data() + trans_from,
+                            uint32_t(trans_.size()) - trans_from, out_->frame);
+        }
     }
 }

@@ -303,6 +303,9 @@ add_executable(StarWarsTrilogy WIN32
     src/runtime/inputs.cpp
     src/runtime/gamepad.cpp
     src/runtime/stats.cpp
+    src/dogfight/dogfight.cpp
+    src/dogfight/dogfight_cockpit.cpp
+    src/dogfight/dogfight_hud.cpp
     src/runtime/telemetry.cpp
     src/runtime/game_outputs.cpp
     src/runtime/gun_outputs.cpp
@@ -323,6 +326,8 @@ add_executable(StarWarsTrilogy WIN32
     src/video/r3d_state.cpp
     src/video/r3d_scene.cpp
     src/video/r3d_screen.cpp
+    src/video/r3d_catalog.cpp
+    src/video/native_images.cpp
     src/video/r3d_explosions.cpp
     src/video/r3d_world.cpp
     src/video/r3d_renderer.cpp
@@ -333,6 +338,7 @@ add_executable(StarWarsTrilogy WIN32
     src/audio/sound_board.cpp
     src/audio/dsb2.cpp
     src/audio/explosion_sound.cpp
+    src/audio/engine_sound.cpp
     ${SWT_SHARED_SOURCES}
     ${PLATFORM_SOURCES}
 )
@@ -457,6 +463,7 @@ if(SWT_TESTS)
     add_executable(rom_zip_test tests/rom_zip_test.cpp src/runtime/rom_zip.cpp ${MINIZ_DIR}/miniz.c)
     add_executable(jtag_test tests/jtag_test.cpp src/runtime/jtag.cpp)
     add_executable(r3d_state_test tests/r3d_state_test.cpp)
+    add_executable(dogfight_test tests/dogfight_test.cpp src/dogfight/dogfight.cpp src/dogfight/dogfight_cockpit.cpp src/dogfight/dogfight_hud.cpp)
     set(MENU_MUSIC_TEST "")
     if(NOT APPLE)   # the Mac plays the menus' music with its own player
         add_executable(menu_music_test tests/menu_music_test.cpp src/ui/menu_music.cpp)
@@ -474,7 +481,7 @@ if(SWT_TESTS)
         target_link_libraries(gun_outputs_test PRIVATE ws2_32)
     endif()
     foreach(t tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test ${MENU_MUSIC_TEST}
-            achievements_csv_test disk_writer_test telemetry_test gun_outputs_test)
+            achievements_csv_test disk_writer_test dogfight_test telemetry_test gun_outputs_test)
         target_include_directories(${t} PRIVATE src/video src/common src/runtime src/audio src/ui ${MINIZ_DIR})
         if(MSVC)
             target_compile_options(${t} PRIVATE /W4 /utf-8)
@@ -494,6 +501,7 @@ if(SWT_TESTS)
     add_test(NAME rom_zip COMMAND rom_zip_test)
     add_test(NAME jtag COMMAND jtag_test)
     add_test(NAME r3d_state COMMAND r3d_state_test)
+    add_test(NAME dogfight COMMAND dogfight_test)
     add_test(NAME achievements_csv COMMAND achievements_csv_test)
     add_test(NAME disk_writer COMMAND disk_writer_test)
     add_test(NAME telemetry COMMAND telemetry_test)

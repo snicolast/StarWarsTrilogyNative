@@ -19,6 +19,9 @@
 #include "../video/image_io.h"
 #endif
 
+int dogfight_best_score();   // (src/dogfight: the best SQUADRON BATTLE run, save/dogfight.ini)
+void dogfight_repeat_tutorial();   // (src/dogfight: the pause's REPEAT TUTORIAL)
+bool dogfight_flying();            // (src/dogfight: being flown now)
 using namespace frontend_style;
 
 namespace {
@@ -259,8 +262,14 @@ std::vector<Frontend::Item> Frontend::items() const {
         return {{ARCADE, L"ARCADE CLASSIC", L"",
                  pad_prompts ? L"The original arcade game.  Insert a coin with VIEW and press MENU to start"
                              : L"The original arcade game.  Insert a coin with 5 and press 1, or BACK and START on a gamepad"},
-                {DOGFIGHT, L"DOGFIGHT", L"COMING SOON", L"An X-wing against TIE fighters: random encounters and objectives", false},
+                // (a first version: PREVIEW for a while)
+                Item{DOGFIGHT, L"DOGFIGHT", L"PREVIEW", L"Space combat in an X-wing, from its cockpit: your squadron against the TIE fighters"},
                 {BACK, L"BACK", L"", L"Return to the main menu"}};
+    case Screen::Dogfight: {   // DOGFIGHT's own modes, each with its best score
+        const int best = dogfight_best_score();
+        return {{SQUADRON_BATTLE, L"SQUADRON BATTLE", best > 0 ? L"BEST " + std::to_wstring(best) : L"", L"Your squadron against theirs, three rounds, each bigger and harder: the side left flying wins"},
+                {BACK, L"BACK", L"", L"Return to the mode select"}};
+    }
     case Screen::Pause:
         if (arcade)   // ARCADE ORIGINAL: no main menu to go back to; its own entries last, as a group (draw_side_menu)
             return {{RESUME, L"RESUME", L"", L"Back to the game"},
@@ -268,6 +277,11 @@ std::vector<Frontend::Item> Frontend::items() const {
                     {PAUSE_QUIT, L"QUIT GAME", L"", L"Close the game"},
                     {PAUSE_RESTORE, L"RESTORE ORIGINAL", L"", L"The arcade's original settings (not the screen or the controls)"},
                     {PC_EDITION, L"BACK TO PC EDITION", L"", L"The PC menu comes back on the next start"}};
+        if (dogfight_flying())   // DOGFIGHT: its tutorial again, from the start
+            return {{RESUME, L"RESUME", L"", L"Back to the game"},
+                    {DOGFIGHT_TUTORIAL, L"REPEAT TUTORIAL", L"", L"Fly the tutorial again from its first step, then the battle"},
+                    {SETTINGS, L"SETTINGS", L"", L"Display, sound and controls"},
+                    {QUIT_TO_MENU, L"QUIT TO MAIN MENU", L"", L"Leave this game and go back to the main menu"}};
         return {{RESUME, L"RESUME", L"", L"Back to the game"},
                 {SETTINGS, L"SETTINGS", L"", L"Display, sound and controls"},
                 {QUIT_TO_MENU, L"QUIT TO MAIN MENU", L"", L"Leave this game and go back to the main menu"}};
@@ -524,7 +538,9 @@ void Frontend::activate(const Item& it, int dir) {
     case DEBUG: debug_stage_ = -1; open(Screen::Debug); break;
     case DEBUG_STAGE: debug_stage_ = it.index; open(Screen::Debug); break;
     case DEBUG_PHASE: debug_choice = debug_stage_ * 4 + it.index; push(Action::StartDebug); break;
-    case DOGFIGHT: break;   // not made yet (greyed out)
+    case DOGFIGHT: open(Screen::Dogfight); break;
+    case SQUADRON_BATTLE: push(Action::StartDogfight); break;
+    case DOGFIGHT_TUTORIAL: dogfight_repeat_tutorial(); push(Action::Resume); break;   // (the pause in DOGFIGHT)
     case TABS: case REC_ROW: case OPT_CONNECTED: case OPT_TELEMETRY_FORMAT: break;   // nothing to change
     case BACK: back(); break;
     case RESUME: push(Action::Resume); break;
@@ -689,6 +705,7 @@ void Frontend::back() {
         selected_ = options_from_pause_ ? 1 : index_of(OPTIONS);   // where the options were opened from
         break;
     case Screen::Records: open(Screen::Main); selected_ = index_of(RECORDS); break;
+    case Screen::Dogfight: open(Screen::Play); selected_ = index_of(DOGFIGHT); break;
     case Screen::Pause: push(Action::Resume); break;
     case Screen::Main: selected_ = index_of(QUIT); dirty_ = true; break;
     case Screen::Debug:
@@ -1058,7 +1075,7 @@ void Frontend::draw_side_menu(const std::vector<Item>& list) {
         text(TITLE, U(64), L"PAUSED", tx, y0 - U(6), 2, {GOLD_TOP, GOLD_BOTTOM, EDGE, U(3), 1, U(4)});
         y0 += U(84);
     }
-    const wchar_t* sub = screen_ == Screen::Play ? L"SELECT MODE"
+    const wchar_t* sub = screen_ == Screen::Play ? L"SELECT MODE" : screen_ == Screen::Dogfight ? L"DOGFIGHT"
                          : screen_ == Screen::Debug ? (debug_stage_ < 0 ? L"DEBUG:  SELECT STAGE" : L"DEBUG:  SELECT PHASE")
                          : nullptr;
     if (sub) {
@@ -1090,7 +1107,7 @@ void Frontend::draw_side_menu(const std::vector<Item>& list) {
     int n = int(list.size());
     const int spacing_all = std::clamp((h - U(230) - y0) / std::max(1, n), U(44), U(84));
     const int item_px_all = std::min(U(58), spacing_all * 72 / 100);
-    const bool hero_menu = screen_ == Screen::Main || screen_ == Screen::Play || screen_ == Screen::Pause;
+    const bool hero_menu = screen_ == Screen::Main || screen_ == Screen::Play || screen_ == Screen::Dogfight || screen_ == Screen::Pause;
     // ARCADE ORIGINAL's pause: its own entries (RESTORE ORIGINAL, BACK TO PC EDITION)
     // smaller, under a thin rule and the group's name
     auto minor = [&](int i) {
@@ -1849,8 +1866,9 @@ bool Frontend::draw(int w, int h, std::vector<uint32_t>& out) {
         dirty_ = true;
     };
     if (starting) {   // LOADING (as Virtua Cop 2's): the main menu's look, LOADING where PLAY was
-        const std::wstring hint = screen_ == Screen::Debug ? L"DEBUG: the game goes on to the chosen phase"
-                                                           : L"The credit goes in and the game starts: pick your mission";
+        const std::wstring hint = screen_ == Screen::Debug      ? L"DEBUG: the game goes on to the chosen phase"
+                                  : screen_ == Screen::Dogfight ? L"Into the cockpit: the squadron is getting ready"
+                                                                : L"The credit goes in and the game starts: pick your mission";
         const Screen keep_screen = screen_;
         const int keep = selected_;
         screen_ = Screen::Main, selected_ = 0;

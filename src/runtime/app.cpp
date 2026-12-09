@@ -39,6 +39,9 @@
 #include "../ui/achievement_toast.h"
 #include "../ui/frontend.h"
 #include "../ui/menu_music.h"
+#include "../dogfight/dogfight.h"
+#include "../video/native_images.h"
+#include "../video/r3d_catalog.h"
 #include "../video/r3d_explosions.h"
 #include "../video/r3d_renderer.h"
 #include "../video/r3d_scene.h"
@@ -462,7 +465,11 @@ int main(int argc, char** argv) {
     }
     R3DSceneBuilder builder;
     builder.set_remove_letterbox(!g_opt.letterbox);
+    if (!g_opt.view_models.empty()) builder.set_view_models(g_opt.view_models, g_opt.view_yaw, g_opt.view_pitch);
     builder.set_procedural_sky(new_effects);
+    // DOGFIGHT's cockpit: its own images, in slots of their own (native_images.h)
+    NativeImages native_images;
+    builder.set_native_images(&native_images);
     SkyPack sky;   // the drawn skies below the 3D image
     // (none on GPUs that cannot bind the pictures)
     if (renderer.overlay_slots() <= SkyPack::LAST_SLOT) sky.disable();
@@ -676,6 +683,13 @@ int main(int argc, char** argv) {
     bool debug_waits = false;  // ...for DEBUG's phase
     bool debug_given_up = false;   // DEBUG's LOADING given up: its jump ends behind the menu, then the game goes back
     bool restart = false;      // RESTART NOW: the game starts again once this one has closed
+    // DOGFIGHT: LOADING stays up over the flight's first frames, flown and
+    // drawn behind it, until the picture is the flight's own: closed at once,
+    // the mission select's last picture showed for a moment
+    bool dogfight_unveil = false;
+    int unveil_presents = 0;
+    uint64_t unveil_from = 0;
+    double unveil_at = 0;
 
     // Achievement notices, over the game and under the menus
     AchievementToast toast;
@@ -689,6 +703,9 @@ int main(int argc, char** argv) {
     auto apply_2d = [&](const Layers2D& l) {
         renderer.set_sky_coords(l.sky_coords.data());
         renderer.set_hud_band(l.hud_band);
+        // (DOGFIGHT's HUD is a pixel font of its own: plain pixels, crisp; the xBR
+        // smoothing rounds its letters off)
+        renderer.set_smooth_2d(!g_opt.pixel_2d && g_dogfight != 2);
         renderer.set_layers(l.back.data(), l.front.data());
         shift_from = l.shift_from;
         shift_to = l.shift_to;
@@ -799,6 +816,16 @@ int main(int argc, char** argv) {
             frontend.open(Frontend::Screen::Main);
             g_menu_open = g_hold = true;
         }
+        // DOGFIGHT's own menu, MAIN MENU: out of the mode, as the pause menu's
+        // QUIT TO MAIN MENU (the game it stood on goes on to its end, unseen)
+        if (dogfight_take_menu()) {
+            g_dogfight = 0;
+            arcade_join = 0;
+            g_arcade_entry = 3;
+            set_unseen(true);
+            frontend.open(Frontend::Screen::Main);
+            g_menu_open = g_hold = true;
+        }
         // DEBUG given up during its LOADING: the game, now in the phase behind
         // the main menu, over and back to the mission select, as on QUIT TO
         // MAIN MENU (before PLAY's check below: a PLAY pressed since waits for it)
@@ -809,8 +836,21 @@ int main(int argc, char** argv) {
         }
         if (play_waits && !arcade_join && !g_arcade_entry && !g_boot_skip) {
             play_waits = debug_waits = false;
-            frontend.starting = false;
-            close_menu();
+            if (g_dogfight == 2) {   // (flown from now, LOADING still over it)
+                dogfight_unveil = true, g_hold = false;
+                unveil_from = snapshots.poll(), unveil_at = qpc_seconds(), unveil_presents = 0;
+            } else {
+                frontend.starting = false;
+                close_menu();
+            }
+        }
+        if (dogfight_unveil) {
+            const bool own = built && built->vblank >= unveil_from + 3 && shown != ~0ull && shown >= unveil_from + 3 && unveil_presents >= 3;
+            if (own || g_dogfight != 2 || qpc_seconds() - unveil_at > 1.5) {
+                dogfight_unveil = false;
+                frontend.starting = false;
+                close_menu();
+            }
         }
         {   // the 3D view's width (widescreen culling and sight, runtime.cpp and aim_hooks.cpp)
             RECT wrc;
@@ -849,7 +889,19 @@ int main(int argc, char** argv) {
                     close_menu();
                     break;
                 case Frontend::Action::StartDebug:   // DEBUG: a phase of a stage (game_flow.cpp, debug_jump_frame)
-                    g_debug_jump = frontend.debug_choice;
+                case Frontend::Action::StartDogfight:   // DOGFIGHT: Yavin's first phase as its stage (src/dogfight)
+                    if (a == Frontend::Action::StartDogfight) {
+                        // The user's cockpit, if any: its images go to the GPU
+                        // while the stage loads, not with the first frame flown
+                        if (dogfight_cockpit_load("models/cockpit"))
+                            for (const std::string& image : dogfight_cockpit_textures()) native_images.add_file(image);
+                        g_debug_jump = 0;
+                        g_dogfight = 1;
+                        g_dogfight_controls.pad = frontend.pad_prompts;   // (the help's buttons, until something else is touched)
+                    } else {
+                        g_debug_jump = frontend.debug_choice;
+                        g_dogfight = 0;
+                    }
                     if (!arcade_entered) {
                         arcade_join = 1;
                     } else if (!g_arcade_entry) {   // a game on: over at once, and on from the mission select
@@ -861,16 +913,19 @@ int main(int argc, char** argv) {
                     frontend.invalidate();
                     break;
                 case Frontend::Action::CancelPlay:
+                    if (dogfight_unveil) break;   // (DOGFIGHT already flown: LOADING's last frames)
                     // Esc during LOADING: the main menu again. The game goes on
                     // to the mission select behind it, its place under the menu,
                     // so the next PLAY starts at once (DEBUG: back from its phase)
                     printf("[play] LOADING given up: back to the main menu\n");
                     if (debug_waits) debug_given_up = true;
+                    g_dogfight = 0;   // (DOGFIGHT: not flown; the phase it loaded is left as DEBUG's is)
                     play_waits = debug_waits = false;
                     frontend.starting = false;
                     frontend.open(Frontend::Screen::Main);
                     break;
                 case Frontend::Action::QuitToMenu:   // the game over and back to the mission select, unseen (runtime.cpp)
+                    g_dogfight = 0;   // (DOGFIGHT: the game it stood on goes on, to its end, unseen)
                     arcade_join = 0;
                     g_arcade_entry = 3;
                     set_unseen(true);
@@ -1042,9 +1097,10 @@ int main(int argc, char** argv) {
         if (interpolating != prep.on()) prep.set_on(interpolating);   // a frame it made earlier is not one to go back to
         double display = display_clock.tick();
         std::shared_ptr<const R3DFrameState> latest;
-        std::shared_ptr<Prepared> ready;
+        std::shared_ptr<Prepared> ready, before;
         if (interpolating) {
             ready = prep.newest();
+            before = prep.before();
         } else {
             std::lock_guard<std::mutex> lock(g_r3d_mutex);
             latest = g_r3d_latest;
@@ -1062,7 +1118,27 @@ int main(int argc, char** argv) {
             // motion back
             late = std::clamp(late, 0.0, 0.05);
             lateness = late > lateness ? late + 0.0015 : std::max(lateness - 0.00003, late);
+            // DOGFIGHT: the stage was loaded in a hurry, unseen, and the flight's
+            // first frames come late (its scene is built for the first time).
+            // Measured afresh half a second in: eased down from there, the
+            // picture ran more than two frames behind for many seconds, and
+            // every other frame of the flight was skipped (motion in steps)
+            static int was_flying = 0, settle = 0;
+            const int flying = g_dogfight.load();
+            if (flying == 2 && was_flying != 2) settle = 30;
+            was_flying = flying;
+            if (settle > 0 && --settle == 0) lateness = late + 0.0015;
             seen = latest;
+        }
+        // The frame to go to after the one shown is the next one, not the
+        // newest: each frame's vertices know where they were one frame before,
+        // so going two frames on in one step shows half the motion and then a
+        // jump. It happens when the picture runs more than a frame behind (a
+        // long scene build, a display that misses a refresh now and then):
+        // DOGFIGHT's ships moved in steps
+        if (ready && before && before != ready && built && before->state->frame > built->frame) {
+            ready = before;
+            latest = ready->state;
         }
         double shown_time = display - lateness - next_period - 0.0005;
         bool take = latest && latest != built && (!interpolating || !built || shown_time >= built->time);
@@ -1070,6 +1146,10 @@ int main(int argc, char** argv) {
         // frames are interpolated, those of the 3D frame drawn are shown (the
         // picture runs behind the game; the preparation thread composes them
         // with it), unless the game stopped drawing 3D; otherwise the newest
+        {   // DOGFIGHT's cockpit images, once loaded (they are in place long before it is flown)
+            std::vector<RgbaImage> images = native_images.take_new_images();
+            if (!images.empty()) renderer.add_native_images(images);
+        }
         uint64_t newest_2d = snapshots.poll();
         bool follow = interpolating && latest && newest_2d != ~0ull && newest_2d <= latest->vblank + 4;
         double scene_from = qpc_seconds(), scene_seconds = 0;   // 2D composition and 3D scene build here (CPU)
@@ -1162,10 +1242,11 @@ int main(int argc, char** argv) {
         // monitor's refresh rate with every effect on, for nobody to see (issue #90)
         const bool menu_covers = frontend.active() && !frontend.over_game() && ui.visible();
         presenter.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
-            if (!menu_covers) renderer.record(cmd, view, extent);
+            if (!menu_covers || dogfight_unveil) renderer.record(cmd, view, extent);   // (DOGFIGHT's first frames: under LOADING)
             ui.record(cmd, view, extent, menu_covers);
             if (toast_shown) toast_layer.record(cmd, view, extent);   // over the menus too: their backdrop is opaque
         });
+        if (dogfight_unveil) unveil_presents++;
         if (g_frame_log) {
             const VkPresenter::LastFrame& f = presenter.last_frame();
             double t = interpolating && built ? std::clamp((shown_time - built->time) / frame_period + 1.0, 0.0, 1.0) : 1;
@@ -1229,6 +1310,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 100 && !g_parked; i++) Sleep(10);   // a frame takes ~17 ms; 1 s is plenty
     g_audio.stop();
     stats_save();
+    if (r3d_catalog_on()) r3d_catalog_write();   // SWT_MODEL_CATALOG: out/model_catalog.txt
     gun_outputs_end();   // "mame_stop" to the light guns' programs
     fflush(stdout);
     ui.shutdown();
