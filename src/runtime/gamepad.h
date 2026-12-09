@@ -67,6 +67,7 @@ struct PadState {
     bool fly_back = false;     // ... and back out of its question and records: B
     bool fly_drift = false;    // ... and its braking turn: left trigger; a flight stick's fourth button
     bool fly_view = false;     // ... and its cockpit shown or hidden: Y; a flight stick's third button
+    float fly_dpad[2] = {};    // ... and its own menus (MENU, initials, records): the d-pad or a flight stick's hat, -1..1 (x right, y down)
     bool fly_lock = false;   // DOGFIGHT's target lock: X; a flight stick's second button
     bool has_throttle = false;
 };

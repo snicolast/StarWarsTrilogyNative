@@ -504,7 +504,7 @@ static void dogfight_controls(bool focused) {
     float pitch = 0, yaw = 0, roll = 0, throttle = 0;
     bool absolute = false, any_pad = false;
     bool fire = false, lock = false, view = false, drift = false, accept = false, back = false;
-    float nav_x = 0, nav_y = 0;   // (the question before the flight: the left stick and the arrows alone)
+    float nav_x = 0, nav_y = 0;   // (the question before the flight and DOGFIGHT's menus: the left stick, the d-pad and the arrows alone)
     // (the help's buttons: the pad last touched, the first connected until one is)
     static int last_pad = -1;
     bool pad_touched = false, keys_touched = false;
@@ -517,10 +517,11 @@ static void dogfight_controls(bool focused) {
             if (!pad.connected) continue;
             any_pad = true;
             const bool touched = std::fabs(pad.fly[0]) + std::fabs(pad.fly[1]) + std::fabs(pad.fly[2]) + std::fabs(pad.fly[3]) > 0.35f ||
-                                 pad.fly_triggers[0] > 0 || pad.fly_triggers[1] > 0 || pad.fly_fire || pad.fly_accept || pad.fly_back || pad.fly_lock || pad.fly_view || pad.fly_drift;
+                                 pad.fly_triggers[0] > 0 || pad.fly_triggers[1] > 0 || pad.fly_fire || pad.fly_accept || pad.fly_back || pad.fly_lock || pad.fly_view || pad.fly_drift ||
+                                 pad.fly_dpad[0] != 0 || pad.fly_dpad[1] != 0;
             if (touched) last_pad = i, pad_touched = true;
             yaw += pad.fly[0], pitch += pad.fly[1], roll += pad.fly[2];   // (stick back = nose up)
-            nav_x += pad.fly[0], nav_y += pad.fly[1];
+            nav_x += pad.fly[0] + pad.fly_dpad[0], nav_y += pad.fly[1] + pad.fly_dpad[1];
             throttle += pad.fly_triggers[1] - pad.fly_triggers[0];
             if (pad.has_throttle) absolute = true, throttle = pad.fly_throttle;
             fire |= pad.fly_fire, lock |= pad.fly_lock, view |= pad.fly_view, drift |= pad.fly_drift;
