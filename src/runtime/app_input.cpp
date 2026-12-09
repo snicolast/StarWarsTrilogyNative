@@ -104,11 +104,11 @@ void poll_keyboard_mouse(HWND hwnd) {
     // The player's own keys and buttons (KEYS): a joystick's, the pads', the keyboard's
     {
         const std::vector<nico::Joystick>& sticks = g_pads.joysticks();
-        p1.coin |= keys::held(g_keys, keys::COIN, sticks);
-        p1.start |= keys::held(g_keys, keys::START, sticks);
-        p1.event |= keys::held(g_keys, keys::EVENT, sticks);
-        p1.trigger |= keys::held(g_keys, keys::FIRE, sticks);
-        p1.offscreen |= keys::held(g_keys, keys::FIRE2, sticks);
+        if (keys::held(g_keys, keys::COIN, sticks)) p1.coin = true;   // (atomic: no |=)
+        if (keys::held(g_keys, keys::START, sticks)) p1.start = true;
+        if (keys::held(g_keys, keys::EVENT, sticks)) p1.event = true;
+        if (keys::held(g_keys, keys::FIRE, sticks)) p1.trigger = true;
+        if (keys::held(g_keys, keys::FIRE2, sticks)) p1.offscreen = true;
     }
     if (g_block_buttons) {   // the click that closed the menu does not fire
         bool held = false;

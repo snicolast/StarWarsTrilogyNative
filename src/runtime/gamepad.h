@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "controls.h"   // NicoEngine's nico::Joystick (its frame/)
+
 struct SDL_Gamepad;
 struct SDL_Joystick;
 
@@ -97,6 +99,11 @@ public:
     // scaled by TRIGGER RUMBLE, nothing on pads without them)
     void rumble(int i, float low, float high, int ms);
     void rumble_triggers(int i, float left, float right, int ms);
+    // Every pad and joystick as a plain joystick (NicoEngine's nico::Joystick:
+    // its name, maker, product and raw buttons, those pressed since the last
+    // poll), for OPTIONS > CONTROLS > KEYS (key_bindings.h). Nothing held
+    // while the window is in the background
+    const std::vector<nico::Joystick>& joysticks() const { return joysticks_; }
 
 private:
     struct Slot {
@@ -131,6 +138,7 @@ private:
     void poll_joystick(Slot& s, PadState& st, const GamepadSettings& set, bool focused, bool menu);
     void menu_keys(Slot& s, bool accept, bool back, bool start, int dir);
     int slot_of(uint32_t id) const;
+    void read_joysticks(bool focused);
     void gyro_sample(Slot& s, const float* w, uint64_t time_ns);
     void accel_sample(Slot& s, const float* a);
     void assist(Slot& s, const PadState& st, const GamepadSettings& set, float dt, float tilt, float& dx, float& dy,
@@ -140,6 +148,8 @@ private:
     Slot slot_[MAX];
     PadState state_[MAX];
     std::vector<PadKey> keys_;
+    std::vector<nico::Joystick> joysticks_;
+    uint32_t joystick_ids_[MAX] = {};   // each one's slot id, as joysticks_
     std::vector<AimTarget> targets_;
     GamepadSettings set_;
     double now_ = 0;
