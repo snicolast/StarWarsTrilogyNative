@@ -12,8 +12,7 @@
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
 [35] 2026-12-09
-- New mode DOGFIGHT (PREVIEW), under PLAY: space combat in an X-wing, from its cockpit. SQUADRON BATTLE: your squadron against the TIE fighters, three rounds, each bigger and harder
-- DOGFIGHT has a short tutorial, laser heat, wingmen to save, aces, score streaks, its own music for each round, pad rumble and a TOP 5 with your initials. Y (or C) hides the cockpit
+- New mode DOGFIGHT (PREVIEW), under PLAY: space combat in an X-wing, from its cockpit. SQUADRON BATTLE: your squadron against the TIE fighters in three rounds, with a short tutorial, laser heat, aces, score streaks, music for each round, pad rumble and a TOP 5 with your initials
 - New GUNS section in OPTIONS: MOUSE / LIGHT GUN, KEYS, GUN OUTPUTS and WHITE BORDER
 - KEYS: two more keys or buttons each for COIN, START, EVENT and both triggers: a key, a joystick's button (a coin or EVENT USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button
 - WHITE BORDER: a white frame around the screen for Sinden light guns, 1 to 5 % of its height
