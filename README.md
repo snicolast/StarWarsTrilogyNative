@@ -87,14 +87,7 @@ see [docs/LINUX.md](docs/LINUX.md). Both are maintained by contributors.
 
 ### Update
 
-With NicoLauncher: it tells you when there is something new. Press **Update**. This is always the stable version.
-
-Without it: run `update.bat`. It downloads the changed files from GitHub (no git needed) and rebuilds.
-Your ROM, settings and records are kept; files you edited are backed up to `out\update_backup\`.
-
-> [!NOTE]
-> `update.bat` installs the latest changes merged on GitHub, as soon as they are merged, so the game
-> can be unstable at times. The stable version is always the one NicoLauncher installs.
+NicoLauncher tells you when there is something new. Press **Update**.
 
 ## Controls
 
