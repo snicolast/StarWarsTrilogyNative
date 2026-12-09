@@ -1204,12 +1204,12 @@ void Frontend::draw_side_menu(const std::vector<Item>& list) {
     }
     // The keys at the right, each in a keycap (or the gamepad's button), ending at the right edge
     struct Key { const wchar_t *pad, *key, *what; };
-    std::vector<Key> keys;
-    if (!starting) keys.push_back({L"A", L"ENTER", L"SELECT"});
-    if (screen_ != Screen::Main || starting) keys.push_back({L"B", L"ESC", L"BACK"});
+    std::vector<Key> help;
+    if (!starting) help.push_back({L"A", L"ENTER", L"SELECT"});
+    if (screen_ != Screen::Main || starting) help.push_back({L"B", L"ESC", L"BACK"});
     int kh = U(36), ky = fy + U(12) - kh / 2, x = w - U(70) + U(40);
-    for (const Key& k : keys) x -= prompt_width(kh, k.pad, k.key, k.what);
-    for (const Key& k : keys) prompt(x, ky, kh, k.pad, k.key, k.what);
+    for (const Key& k : help) x -= prompt_width(kh, k.pad, k.key, k.what);
+    for (const Key& k : help) prompt(x, ky, kh, k.pad, k.key, k.what);
 }
 
 // ---- The settings page (OPTIONS, SETTINGS, RECORDS), as Sega Rally 2's ----
@@ -1476,7 +1476,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
     fill(0, h - U(76), w, h, 0x000000, 0.5f);
     fill(0, h - U(76), w, h - U(76) + std::max(1, U(1)), PAGE_LINE, 1);
     struct Key { const wchar_t *pad, *key, *what; };
-    std::vector<Key> keys = pad_prompts
+    std::vector<Key> help = pad_prompts
         ? rec ? std::vector<Key>{{L"LS", nullptr, L"SELECT"}, {L"LB", nullptr, L""}, {L"RB", nullptr, L"SECTION"}, {L"B", nullptr, L"BACK"}}
               : std::vector<Key>{{L"LS", nullptr, L"SELECT / CHANGE"}, {L"A", nullptr, L"LIST"}, {L"LB", nullptr, L""},
                                  {L"RB", nullptr, L"SECTION"}, {L"B", nullptr, L"BACK"}}
@@ -1484,7 +1484,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
               : std::vector<Key>{{nullptr, L"UP / DOWN", L"SELECT"}, {nullptr, L"LEFT / RIGHT", L"CHANGE"},
                                  {nullptr, L"ENTER", L"LIST"}, {nullptr, L"Q / E", L"SECTION"}, {nullptr, L"ESC", L"BACK"}};
     int kh = U(34), kx = mx;
-    for (const Key& k : keys) prompt(kx, h - U(38) - kh / 2, kh, k.pad, k.key, k.what);
+    for (const Key& k : help) prompt(kx, h - U(38) - kh / 2, kh, k.pad, k.key, k.what);
 }
 
 // ---- RESTART THE GAME? ----
