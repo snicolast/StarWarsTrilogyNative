@@ -334,6 +334,7 @@ add_executable(StarWarsTrilogy WIN32
     src/runtime/inputs.cpp
     src/runtime/gamepad.cpp
     src/runtime/key_bindings.cpp
+    src/runtime/flight_bindings.cpp
     ${NICO_ENGINE_DIR}/frame/settings.cpp   # (the controls' names and controls.ini: key_bindings.cpp)
     src/runtime/stats.cpp
     src/dogfight/dogfight.cpp
@@ -357,6 +358,7 @@ add_executable(StarWarsTrilogy WIN32
     src/ui/frontend_draw.cpp
     src/ui/frontend_settings.cpp
     src/ui/frontend_keys.cpp
+    src/ui/frontend_flight.cpp
     src/video/r3d_state.cpp
     src/video/r3d_scene.cpp
     src/video/r3d_screen.cpp
@@ -511,12 +513,15 @@ if(SWT_TESTS)
     add_executable(telemetry_test tests/telemetry_test.cpp src/runtime/telemetry.cpp)
     # GUN OUTPUTS: recoil and hits from the game's values, and the MAME network outputs' server (no ROM)
     add_executable(gun_outputs_test tests/gun_outputs_test.cpp src/runtime/game_outputs.cpp)
+    # DOGFIGHT's own axes and buttons: an axis taken by moving it, save/dogfight_controls.ini (no joystick)
+    add_executable(flight_bindings_test tests/flight_bindings_test.cpp src/runtime/flight_bindings.cpp ${NICO_ENGINE_DIR}/frame/settings.cpp)
+    target_include_directories(flight_bindings_test PRIVATE ${NICO_ENGINE_DIR}/frame)
     if(WIN32)
         target_link_libraries(telemetry_test PRIVATE ws2_32)
         target_link_libraries(gun_outputs_test PRIVATE ws2_32)
     endif()
     foreach(t tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test ${MENU_MUSIC_TEST}
-            achievements_csv_test disk_writer_test dogfight_test telemetry_test gun_outputs_test)
+            achievements_csv_test disk_writer_test dogfight_test telemetry_test gun_outputs_test flight_bindings_test)
         target_include_directories(${t} PRIVATE src/video src/common src/runtime src/audio src/ui ${MINIZ_DIR})
         if(MSVC)
             target_compile_options(${t} PRIVATE /W4 /utf-8)
@@ -541,6 +546,7 @@ if(SWT_TESTS)
     add_test(NAME disk_writer COMMAND disk_writer_test)
     add_test(NAME telemetry COMMAND telemetry_test)
     add_test(NAME gun_outputs COMMAND gun_outputs_test)
+    add_test(NAME flight_bindings COMMAND flight_bindings_test)
     if(NOT APPLE)
         add_test(NAME menu_music COMMAND menu_music_test)
     endif()

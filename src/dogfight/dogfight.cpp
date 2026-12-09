@@ -175,7 +175,7 @@ struct Sim {
     // ASK: on the black after the name, PLAY THE TUTORIAL?, the flight standing still;
     // TRAIN: the tutorial, a flight of its own, step by step: train())
     // MENU: the mode's own, on the black, after the title (and the question)
-    // and after each run: START GAME / RECORDS / MAIN MENU; NAME: a run good
+    // and after each run: START GAME / CONTROLS / RECORDS / MAIN MENU; NAME: a run good
     // for the records, its initials chosen; BOARD: the records (menu_screen())
     enum Stage { TITLE, MUSTER, DETECTED, COUNT, FIGHT, CLEAR, REINFORCE, ASK, TRAIN, MENU, NAME, BOARD } stage = FIGHT;
     bool begun = false;          // the battle chosen in the menu (or after the tutorial): the title's end leads into it
@@ -269,6 +269,7 @@ std::atomic<bool> g_shown_hush{false};   // (dogfight_hush)
 std::atomic<int> g_shown_song{0};           // (dogfight_song)
 std::atomic<float> g_shown_music{1.0f};     // (dogfight_music_level)
 std::atomic<bool> g_to_menu{false};   // MAIN MENU chosen (dogfight_take_menu)
+std::atomic<bool> g_to_controls{false};   // CONTROLS chosen (dogfight_take_controls)
 bool g_menu_on = true;   // (dogfight_set_menu: the tests' runs go from the title straight into the battle)
 void publish_records() {
     for (int k = 0; k < RECORDS; k++) {
@@ -1235,8 +1236,8 @@ bool menu_screen(Sim& s, const DogfightControls& c, float dt) {
     s.fire_hold = c.fire;   // (no shot from the press that starts the battle)
     switch (s.stage) {
     case Sim::MENU:   // up and down an entry, accept takes it
-        if (pushed(1, 1)) s.menu_choice = (s.menu_choice + 1) % 3, s.sounds |= DOGFIGHT_SOUND_HIT;
-        if (pushed(1, -1)) s.menu_choice = (s.menu_choice + 2) % 3, s.sounds |= DOGFIGHT_SOUND_HIT;
+        if (pushed(1, 1)) s.menu_choice = (s.menu_choice + 1) % 4, s.sounds |= DOGFIGHT_SOUND_HIT;
+        if (pushed(1, -1)) s.menu_choice = (s.menu_choice + 3) % 4, s.sounds |= DOGFIGHT_SOUND_HIT;
         if (accept) {
             s.sounds |= DOGFIGHT_SOUND_LOCK;
             if (s.menu_choice == 0) {
@@ -1252,7 +1253,8 @@ bool menu_screen(Sim& s, const DogfightControls& c, float dt) {
                 }
                 return true;
             }
-            if (s.menu_choice == 1) s.stage = Sim::BOARD, s.stage_time = 0, s.armed = false, s.place = -1;
+            if (s.menu_choice == 1) g_to_controls = true;   // (the settings' CONTROLS over the menu, back to it: app.cpp)
+            else if (s.menu_choice == 2) s.stage = Sim::BOARD, s.stage_time = 0, s.armed = false, s.place = -1;
             else g_to_menu = true;   // (the game's main menu: app.cpp)
         }
         break;
@@ -1761,6 +1763,7 @@ bool dogfight_hush() { return g_shown_hush; }
 int dogfight_song() { return g_shown_song; }
 float dogfight_music_level() { return g_shown_music; }
 bool dogfight_take_menu() { return g_to_menu.exchange(false); }
+bool dogfight_take_controls() { return g_to_controls.exchange(false); }
 int dogfight_screen(int* choice, char* initials, int* letter, int* place) {
     const int name = g_shown_name;
     if (choice) *choice = g_shown_menu;

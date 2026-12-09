@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "../video/r3d_state.h"
 
@@ -40,6 +41,10 @@ struct DogfightControls {
     // (app_input.cpp, at every poll; the menu's own choice when the mode begins)
     std::atomic<bool> pad{false};
     std::atomic<bool> playstation{false};
+    // ... or a flight stick's (a plain joystick, or a device of the player's
+    // own axes and buttons: OPTIONS > CONTROLS > DOGFIGHT), named as
+    // dogfight_prompts(true) has them
+    std::atomic<bool> stick{false};
     // The question before the flight (PLAY THE TUTORIAL?): the left stick or
     // the arrow keys alone (-1..1; + right, + down), and accept (A, the
     // trigger, the mouse's button, Space or Enter), while held
@@ -49,6 +54,20 @@ struct DogfightControls {
     std::atomic<bool> back{false};
 };
 extern DogfightControls g_dogfight_controls;
+
+// The help's words for the controls that are not a pad's (the tutorial's
+// cards, the braking turn's hint): the keys', and a flight stick's, as the
+// player set them (OPTIONS > CONTROLS > DOGFIGHT; app_input.cpp sets them,
+// any thread reads them). Each is part of a line, its buttons and keys in
+// braces as the HUD draws them: "{CLICK} OR {SPACE}", "{BUTTON 0}", "MOVE {STICK}"
+struct DogfightPrompts {
+    std::string steer = "{ARROWS} OR THE MOUSE", roll = "HOLD {A} OR {D}", faster = "HOLD {W}", slower = "HOLD {S}";
+    std::string fire = "{CLICK} OR {SPACE}", lock = "{R-CLICK} OR {T}", lock_short = "{T}", view = "{C}", brake = "{SHIFT}";
+    std::string accept = "{SPACE}";
+    bool operator==(const DogfightPrompts&) const = default;
+};
+void dogfight_set_prompts(const DogfightPrompts& keys, const DogfightPrompts& stick);
+DogfightPrompts dogfight_prompts(bool stick);
 
 // The simulation itself (game thread): reset to the start of a flight, a step
 // of dt seconds with the controls as they are, and the scene as it stands
@@ -134,15 +153,18 @@ void dogfight_test_cockpit(bool on);
 // The mode's own menu, on the black after the title (and the question) and
 // after each run, the records and a run's initials (arcade style):
 // dogfight_screen 0 none, 1 the menu (choice: the entry, 0 START GAME or
-// PLAY AGAIN, 1 RECORDS, 2 MAIN MENU; bit 2 a run just over), 2 the
+// PLAY AGAIN, 1 CONTROLS, 2 RECORDS, 3 MAIN MENU; bit 2 a run just over), 2 the
 // initials (the three, the letter being chosen), 3 the records (place: the
 // run's row, -1 none). dogfight_record: the k-th best (0..4), its score and
-// initials. dogfight_take_menu: MAIN MENU was chosen (once). set_menu(false):
+// initials. dogfight_take_menu: MAIN MENU was chosen (once);
+// dogfight_take_controls: CONTROLS was (once: OPTIONS > CONTROLS over it, at
+// DOGFIGHT's own axes and buttons, back to the menu). set_menu(false):
 // none, from the title straight into the battle and from a run to the next (the tests)
 constexpr int DOGFIGHT_RECORDS = 5;
 int dogfight_screen(int* choice, char* initials, int* letter, int* place);
 int dogfight_record(int k, char* initials);
 bool dogfight_take_menu();
+bool dogfight_take_controls();
 void dogfight_set_menu(bool on);
 // Shot down, a moment after the ship's own blasts: no more of the battle's
 // sounds, the music held and the engines off, until the result has been read

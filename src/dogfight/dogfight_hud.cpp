@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "dogfight.h"
@@ -198,8 +199,8 @@ void draw_screen(Canvas& cv, int screen, bool pad, bool ps) {
         else if (top > 0) snprintf(line, sizeof(line), "BEST %d  %s", top, best);
         else line[0] = 0;
         centred(128, line, SOFT, 1);
-        const char* const entries[3] = {after ? "PLAY AGAIN" : "START GAME", "RECORDS", "MAIN MENU"};
-        for (int k = 0; k < 3; k++) {
+        const char* const entries[4] = {after ? "PLAY AGAIN" : "START GAME", "CONTROLS", "RECORDS", "MAIN MENU"};
+        for (int k = 0; k < 4; k++) {
             const int y = 160 + 34 * k, ww = text_w(entries[k], 2), x = (w - ww) / 2;
             if (k == (choice & 3)) {
                 cv.box(w / 2 - 90, y - 7, w / 2 + 90, y + 21, YELLOW);
@@ -325,7 +326,7 @@ static bool focus_blink() {
 // The tutorial's step near the top: TRAINING n/N, a heading for some, what
 // to do (with its buttons or keys), and how much of it is done; WELL DONE
 // for a moment when it is. SHOT DOWN, TRY AGAIN across the middle in the duel
-void draw_step(Canvas& cv, bool pad, bool ps) {
+void draw_step(Canvas& cv, bool pad, bool ps, bool stick) {
     float time = 0, progress = -1, done = -1, retry = 0;
     const int step = dogfight_step_shown(&time, &progress, &done, &retry);
     if (step < 0 || step >= DOGFIGHT_STEPS) return;
@@ -357,6 +358,23 @@ void draw_step(Canvas& cv, bool pad, bool ps) {
         {"TRAINING COMPLETE", "THE BATTLE BEGINS", nullptr},
     };
     Words wd = WORDS[step];
+    // Not a pad: the keys' words, or a flight stick's, as the player set them (dogfight_prompts)
+    const DogfightPrompts p = dogfight_prompts(stick && !pad);
+    std::string own;   // (the line for the keys or the stick, when the step has one)
+    switch (step) {
+    case DOGFIGHT_STEP_STEER: own = p.steer + " TO STEER"; break;
+    case DOGFIGHT_STEP_ROLL: own = p.roll + " TO ROLL"; break;
+    case DOGFIGHT_STEP_FASTER: own = p.faster + " TO GO FASTER"; break;
+    case DOGFIGHT_STEP_SLOWER: own = p.slower + " TO SLOW DOWN"; break;
+    case DOGFIGHT_STEP_FIRE: own = "HOLD " + p.fire + " TO FIRE"; break;
+    case DOGFIGHT_STEP_LOCK: own = "PRESS " + p.lock + " TO LOCK ONE"; break;
+    case DOGFIGHT_STEP_SWITCH: own = "PRESS " + p.lock + " AGAIN TO SWITCH"; break;
+    case DOGFIGHT_STEP_CHASE: own = p.lock_short + " AGAIN: BACK TO THE FIRST"; break;
+    case DOGFIGHT_STEP_VIEW: own = "PRESS " + p.view + " TO HIDE THE COCKPIT"; break;
+    case DOGFIGHT_STEP_BRAKE: own = "HOLD " + p.brake + " AND STEER TO BRAKE AND TURN"; break;
+    default: break;
+    }
+    if (wd.keys && !own.empty()) wd.keys = own.c_str();
     // (no cockpit: no radar nor screen, the corner bottom left says it)
     if (step == DOGFIGHT_STEP_SHIELD && !dogfight_cockpit_on()) wd.head = "SHIELD - BOTTOM LEFT";
     if (step == DOGFIGHT_STEP_HEAT && !dogfight_cockpit_on()) wd.head = "LASER HEAT - BOTTOM LEFT";
@@ -365,9 +383,11 @@ void draw_step(Canvas& cv, bool pad, bool ps) {
     // (CHASE gone on, X pressed twice: only what is left to do, and the bar)
     if (step == DOGFIGHT_STEP_CHASE && !still) wd = {"", "SHOOT BOTH DOWN", nullptr};
     // (VIEW pressed once, the bar half full: once more, back to the cockpit)
-    if (step == DOGFIGHT_STEP_VIEW && progress >= 0.5f) wd = {"CHANGE IT WHENEVER YOU LIKE", "PRESS {Y} AGAIN FOR THE COCKPIT", "PRESS {C} AGAIN FOR THE COCKPIT"};
+    const std::string view_again = "PRESS " + p.view + " AGAIN FOR THE COCKPIT";
+    if (step == DOGFIGHT_STEP_VIEW && progress >= 0.5f) wd = {"CHANGE IT WHENEVER YOU LIKE", "PRESS {Y} AGAIN FOR THE COCKPIT", view_again.c_str()};
     const bool paused = still && step != DOGFIGHT_STEP_SWITCH && step != DOGFIGHT_STEP_CHASE;   // (a part of the screen shown: accept goes on; SWITCH and CHASE: X)
-    const char* more = step == DOGFIGHT_STEP_WELCOME ? (pad ? "{A} START" : "{SPACE} START") : pad ? "{A} CONTINUE" : "{SPACE} CONTINUE";
+    const std::string more_own = p.accept + (step == DOGFIGHT_STEP_WELCOME ? " START" : " CONTINUE");
+    const char* more = pad ? (step == DOGFIGHT_STEP_WELCOME ? "{A} START" : "{A} CONTINUE") : more_own.c_str();
     const char* line = pad || !wd.keys ? wd.pad : wd.keys;
     // In over a moment, out the same before the next
     g_fade = std::clamp(time / 0.25f, 0.0f, 1.0f);
@@ -423,15 +443,17 @@ void draw_step(Canvas& cv, bool pad, bool ps) {
 }
 
 // The braking turn's hint, near the top: an enemy is on the player's tail
-void draw_turn_hint(Canvas& cv, float solidness, bool pad, bool ps) {
+void draw_turn_hint(Canvas& cv, float solidness, bool pad, bool ps, bool stick) {
     if (solidness <= 0) return;
     g_fade = solidness, g_ps = ps;
     const int w = cv.w;
     const char* head = "TIE ON YOUR TAIL!";
     // the line under it: HOLD [LT] + [L] TO BRAKE AND TURN, or HOLD [SHIFT] + STEER ...
+    // (the keys' or the stick's braking turn as the player set it: dogfight_prompts)
+    const std::string brake = dogfight_prompts(stick && !pad).brake;
     const char* tail_words = pad ? "TO BRAKE AND TURN" : "+ STEER TO BRAKE AND TURN";
     Canvas probe{nullptr, 0, 0};
-    const int icons = pad ? pad_button(probe, 0, 0, "LT", solid, 1) + 14 + pad_button(probe, 0, 0, "L", solid, 1) : text_w("SHIFT", 1) + 8;
+    const int icons = pad ? pad_button(probe, 0, 0, "LT", solid, 1) + 14 + pad_button(probe, 0, 0, "L", solid, 1) : tokens(probe, 0, 0, brake.c_str(), GREEN, 1, false, false);
     const int line_w = text_w("HOLD", 1) + 6 + icons + 6 + text_w(tail_words, 1);
     const int box_w = std::max(text_w(head, 2), line_w) + 24, bx = (w - box_w) / 2, by = 104, bh = 46;
     const uint32_t veil = uint32_t(0.75f * solidness * 255.0f + 0.5f) << 24;   // (premultiplied: black, see-through)
@@ -446,13 +468,30 @@ void draw_turn_hint(Canvas& cv, float solidness, bool pad, bool ps) {
         x += 14;
         x += pad_button(cv, x, y, "L", faded, 1) + 6;
     } else {
-        x += key_cap(cv, x, y, "SHIFT", faded) + 6;
+        x += tokens(cv, x, y, brake.c_str(), GREEN, 1, false) + 6;
     }
     cv.text(x, y - 3, tail_words, faded(GREEN));
     g_fade = 1;
 }
 
 }  // namespace
+
+// The help's words for the keys and a flight stick (dogfight.h): set by the
+// window thread when they change, read by whoever draws
+namespace {
+std::mutex g_prompts_lock;
+DogfightPrompts g_prompts_keys, g_prompts_stick;
+}   // namespace
+
+void dogfight_set_prompts(const DogfightPrompts& keys, const DogfightPrompts& stick) {
+    std::lock_guard<std::mutex> hold(g_prompts_lock);
+    g_prompts_keys = keys, g_prompts_stick = stick;
+}
+
+DogfightPrompts dogfight_prompts(bool stick) {
+    std::lock_guard<std::mutex> hold(g_prompts_lock);
+    return stick ? g_prompts_stick : g_prompts_keys;
+}
 
 // The tutorial's, over everything: while it shows a part of the screen the
 // rest goes dark, that part with a yellow frame round it, blinking; then its
@@ -487,7 +526,7 @@ void draw_tutorial(Canvas& cv) {
         dim(box[2], box[1], w, box[3]);
         if (focus_blink()) cv.frame(box[0], box[1], box[2], box[3], YELLOW);
     }
-    draw_step(cv, g_dogfight_controls.pad, g_dogfight_controls.playstation);
+    draw_step(cv, g_dogfight_controls.pad, g_dogfight_controls.playstation, g_dogfight_controls.stick);
 }
 
 void dogfight_draw_hud(uint32_t* front, int w, int h) {
@@ -619,7 +658,7 @@ void dogfight_draw_hud(uint32_t* front, int w, int h) {
         const char* words = "ALL WINGMEN LOST - YOU ARE ALONE";
         if (++blink / 8 % 2 == 0) cv.text((w - 6 * 2 * int(strlen(words))) / 2, 92, words, YELLOW, 2);
     }
-    if (!dogfight_result()) draw_turn_hint(cv, dogfight_turn_hint(), g_dogfight_controls.pad, g_dogfight_controls.playstation);
+    if (!dogfight_result()) draw_turn_hint(cv, dogfight_turn_hint(), g_dogfight_controls.pad, g_dogfight_controls.playstation, g_dogfight_controls.stick);
     if (dogfight_cockpit_on()) {   // the cockpit's screen shows the rest instead
         draw_tutorial(cv);
         return;

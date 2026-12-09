@@ -82,6 +82,10 @@ void Frontend::keys_take(int code) {
 }
 
 void Frontend::heard_input(int code) {
+    if (listening_flight()) {   // (DOGFIGHT's rows: frontend_flight.cpp)
+        flight_heard(code);
+        return;
+    }
     if (listening_keys() && code > 0 && seconds() - keys_listen_at_ >= LISTEN_SETTLE) keys_take(code);
 }
 

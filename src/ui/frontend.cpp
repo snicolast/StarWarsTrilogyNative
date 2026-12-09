@@ -192,6 +192,10 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
     {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB},
     {OPT_DUEL_INVERT, CONTROLS_TAB, L"DUELS"},
+    // (DOGFIGHT's own axes and buttons: frontend_flight.cpp)
+    {OPT_FLY_PITCH, CONTROLS_TAB, L"DOGFIGHT - FLIGHT"}, {OPT_FLY_ROLL, CONTROLS_TAB}, {OPT_FLY_YAW, CONTROLS_TAB}, {OPT_FLY_THROTTLE, CONTROLS_TAB},
+    {OPT_FLY_FIRE, CONTROLS_TAB, L"DOGFIGHT - BUTTONS"}, {OPT_FLY_LOCK, CONTROLS_TAB}, {OPT_FLY_VIEW, CONTROLS_TAB}, {OPT_FLY_BRAKE, CONTROLS_TAB},
+    {OPT_FLY_SETUP, CONTROLS_TAB}, {OPT_FLY_RESET, CONTROLS_TAB},
     // (as The Lost World's GUNS)
     {OPT_POINTER, GUNS_TAB, L"MICE AND GUNS"},
     {OPT_KEYS, GUNS_TAB, L"KEYS AND BUTTONS"},
@@ -200,7 +204,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
 
 // Under each section's name in the column at the left
 static const wchar_t* const TAB_ABOUT[] = {L"PC edition or the arcade as it was", L"Screen, smoothing, picture", L"Lighting, ray tracing, effects",
-                                           L"Volume, speakers, sound", L"Gamepad, gyro, rumble, duels",
+                                           L"Volume, speakers, sound", L"Gamepad, gyro, rumble, duels, dogfight",
                                            L"Mouse, light gun, keys, recoil"};
 
 const wchar_t* Frontend::group_of(Id id) {
@@ -466,6 +470,7 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_KEYS, L"KEYS", keys_set ? std::to_wstring(keys_set) + L" ADDED" : std::wstring(L"NONE ADDED"),
                  L"More keys and buttons for COIN, START, EVENT and the triggers: a key, a joystick's button (a coin or EVENT "
                  L"USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button"}};
+        flight_items(all);   // (DOGFIGHT's own axes and buttons)
         std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? pad_name(L"LB") + L" / " + pad_name(L"RB") + L" change the section"
                                                                : L"Q / E or Tab change the section, or click one"}};
         for (const OptionTab& o : OPTION_TABS)   // the open section's rows, in OPTION_TABS' order
@@ -477,7 +482,7 @@ std::vector<Frontend::Item> Frontend::items() const {
                 if (it.id == o.id && o.tab == tab_) list.push_back(it);
             }
         list.push_back(
-            {BACK, L"BACK", L"", options_from_pause_ ? L"Return to the pause menu" : L"Return to the main menu"});
+            {BACK, L"BACK", L"", options_from_dogfight_ ? L"Return to DOGFIGHT's menu" : options_from_pause_ ? L"Return to the pause menu" : L"Return to the main menu"});
         return list;
     }
     case Screen::Records: {
@@ -547,7 +552,7 @@ void Frontend::activate(const Item& it, int dir) {
     dirty_ = true;
     switch (it.id) {
     case PLAY: open(Screen::Play); break;
-    case OPTIONS: options_from_pause_ = false; open(Screen::Options); break;
+    case OPTIONS: options_from_pause_ = options_from_dogfight_ = false; open(Screen::Options); break;
     case RECORDS: open(Screen::Records); break;
     case QUIT: push(Action::Quit); break;
     case QUIT_TO_MENU: push(Action::QuitToMenu); break;
@@ -587,7 +592,11 @@ void Frontend::activate(const Item& it, int dir) {
         arcade_side().aspect = (arcade_side().aspect + dir + ASPECT_COUNT) % ASPECT_COUNT;
         push(Action::SettingsChanged);
         break;
-    case SETTINGS: options_from_pause_ = true; open(Screen::Options); break;
+    case SETTINGS: options_from_pause_ = true, options_from_dogfight_ = false; open(Screen::Options); break;
+    case OPT_FLY_PITCH: case OPT_FLY_ROLL: case OPT_FLY_YAW: case OPT_FLY_THROTTLE: case OPT_FLY_FIRE: case OPT_FLY_LOCK:
+    case OPT_FLY_VIEW: case OPT_FLY_BRAKE: case OPT_FLY_SETUP: case OPT_FLY_RESET:
+        flight_activate(it, dir);
+        break;
     case OPT_DISPLAY:   // applied at once (app.cpp)
         settings.display_mode = (settings.display_mode + dir + 3) % 3;
         push(Action::DisplayChanged);
@@ -729,6 +738,11 @@ void Frontend::back() {
             dirty_ = true;
             return;
         }
+        if (options_from_dogfight_) {   // (DOGFIGHT's menu's CONTROLS: back to that menu)
+            options_from_dogfight_ = false;
+            push(Action::Resume);
+            break;
+        }
         open(options_from_pause_ ? Screen::Pause : Screen::Main);
         selected_ = options_from_pause_ ? 1 : index_of(OPTIONS);   // where the options were opened from
         break;
@@ -767,6 +781,7 @@ bool Frontend::key(int vk) {
         return true;
     }
     if (screen_ == Screen::Keys) return keys_key(vk);
+    if (listening_flight()) return flight_key(Item{OPT_FLY_SETUP}, vk);   // (SET CONTROL: the key is heard, or Esc)
     if (drop_open_) return drop_key(vk);
     if (restart_open_) {
         switch (vk) {
@@ -778,6 +793,8 @@ bool Frontend::key(int vk) {
     }
     auto list = items();
     int n = int(list.size());
+    if (screen_ == Screen::Options && !restart_open_ && selected_ > 0 && selected_ < n && fly_row(list[selected_].id) && flight_key(list[selected_], vk))
+        return true;   // (DOGFIGHT's rows: Enter listens, Left / Right invert, Del clears)
     if (screen_ == Screen::Options && (vk == VK_RETURN || vk == VK_SPACE) && selected_ > 0 && selected_ < n &&
         list[selected_].id >= OPT_DISPLAY && list[selected_].enabled && open_drop(list[selected_].id))   // its list
         return true;
@@ -825,6 +842,7 @@ bool Frontend::key(int vk) {
 void Frontend::mouse_move(int x, int y) {
     if (screen_ == Screen::Splash) return;
     mouse_y_ = y;
+    if (listening_flight()) return;   // (the row it listens for stays chosen)
     if (screen_ == Screen::Keys) {
         keys_hover(POINT{x, y});
         return;
@@ -853,7 +871,7 @@ void Frontend::click(int x, int y) {
         skip_splash();
         return;
     }
-    if (starting) return;
+    if (starting || listening_flight()) return;   // (DOGFIGHT's SET CONTROL: Esc stops it)
     POINT p{x, y};
     if (screen_ == Screen::Keys) {
         keys_click(p);
@@ -900,7 +918,7 @@ void Frontend::click(int x, int y) {
 }
 
 void Frontend::wheel(int x, int y, int delta) {
-    if (starting || screen_ == Screen::Splash || restart_open_) return;
+    if (starting || screen_ == Screen::Splash || restart_open_ || listening_flight()) return;
     if (screen_ == Screen::Keys) {
         if (!keys_listen_) keys_key(delta > 0 ? VK_UP : VK_DOWN);
         return;
@@ -915,7 +933,7 @@ void Frontend::wheel(int x, int y, int delta) {
                     x >= values_[hovered_].left;
     bool scrolls = (screen_ == Screen::Options || screen_ == Screen::Records) && options_scroll_;
     if (hovered_ >= 0 && hovered_ < int(list.size()) && list[hovered_].id >= OPT_DISPLAY && list[hovered_].id != OPT_KEYS &&
-        (on_value || !scrolls)) {
+        !fly_row(list[hovered_].id) && (on_value || !scrolls)) {
         int keep = hovered_;   // over a value: change it
         hovered_ = -1;   // no wrap-around from the wheel
         activate(list[keep], delta > 0 ? +1 : -1);
@@ -1296,7 +1314,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
     text(TITLE, U(80), rec ? L"RECORDS" : over_game ? L"SETTINGS" : L"OPTIONS", mx, U(34), 0, {0xFFFFFF, 0xE2EAF4, 0, 0, 1, U(3)});
     fill(mx + U(2), U(134), mx + U(74), U(139), SABER, 1);
     fill(mx + U(2), U(134), mx + U(74), U(134) + std::max(1, U(1)), BLADE, 0.8f);
-    std::wstring crumb = std::wstring(over_game ? L"Pause" : L"Main menu") + L"  ›  " +
+    std::wstring crumb = std::wstring(options_from_dogfight_ ? L"Dogfight" : over_game ? L"Pause" : L"Main menu") + L"  ›  " +
                          (rec ? L"Records" : over_game ? L"Settings" : L"Options") + L"  ›  " + title_case(tab_label(tab_));
     text(ROW_MEDIUM, U(24), crumb, mx + U(92), U(120), 0, {PAGE_DIM, PAGE_DIM});
     if (logo_.w > 0) {   // (Star Wars' logo is tall: placed by its height)
@@ -1434,12 +1452,13 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
             vx0 = right - text(ROW, label_px, it.value, right, ty, 2,
                                sel && it.enabled ? gold : Style{vc, vc, 0, 0, 1, it.enabled ? U(2) : 0});
         }
+        const bool one_arrow = it.id == OPT_KEYS || (fly_row(it.id) && !fly_axis_row(it.id));   // (opens or listens: nothing to step)
         if (sel && it.enabled && !rec) {   // (a record has nothing to change; KEYS opens its page: one arrow)
-            if (it.id != OPT_KEYS) triangle(vx0 - U(20), cy, U(14), -1, GOLD_BOTTOM, 1);
+            if (!one_arrow) triangle(vx0 - U(20), cy, U(14), -1, GOLD_BOTTOM, 1);
             triangle(right + U(13), cy, U(14), +1, GOLD_BOTTOM, 1);
         }
         hit_[size_t(1 + k)] = {rows_x0 - U(18), y, rows_x1 + U(4), y + row_h};
-        values_[size_t(1 + k)] = it.id == OPT_KEYS ? ValueArea{-1, 0, 0} : ValueArea{vx0 - U(40), vx0 - U(4), right + U(2)};
+        values_[size_t(1 + k)] = one_arrow ? ValueArea{-1, 0, 0} : ValueArea{vx0 - U(40), vx0 - U(4), right + U(2)};
         y += row_h;
         last_shown = k;
     }
@@ -1486,6 +1505,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
             text(BODY, U(24), line, x, py, 0, {0xD6DEEA, 0xD6DEEA});
             py += U(34);
         }
+        if (fly_row(it.id)) draw_flight_live(x, px1 - pad, py, bottom);   // (what DOGFIGHT's axes give now)
     }
 
     // The key help along the bottom
@@ -1499,6 +1519,14 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
         : rec ? std::vector<Key>{{nullptr, L"UP / DOWN", L"SELECT"}, {nullptr, L"Q / E", L"SECTION"}, {nullptr, L"ESC", L"BACK"}}
               : std::vector<Key>{{nullptr, L"UP / DOWN", L"SELECT"}, {nullptr, L"LEFT / RIGHT", L"CHANGE"},
                                  {nullptr, L"ENTER", L"LIST"}, {nullptr, L"Q / E", L"SECTION"}, {nullptr, L"ESC", L"BACK"}};
+    if (!rec && selected_ > 0 && selected_ < n && fly_row(list[size_t(selected_)].id)) {   // (DOGFIGHT's rows: they listen)
+        const bool axis = fly_axis_row(list[size_t(selected_)].id);
+        help = pad_prompts ? std::vector<Key>{{L"LS", nullptr, axis ? L"SELECT / INVERT" : L"SELECT"}, {L"A", nullptr, L"SET"}, {L"Y", nullptr, L"CLEAR"},
+                                              {L"LB", nullptr, L""}, {L"RB", nullptr, L"SECTION"}, {L"B", nullptr, L"BACK"}}
+                           : std::vector<Key>{{nullptr, L"UP / DOWN", L"SELECT"}, {nullptr, L"ENTER", L"SET"}, {nullptr, L"LEFT / RIGHT", L"INVERT"},
+                                              {nullptr, L"DEL", L"CLEAR"}, {nullptr, L"Q / E", L"SECTION"}, {nullptr, L"ESC", L"BACK"}};
+        if (!axis) help.erase(help.begin() + (pad_prompts ? 0 : 2), help.begin() + (pad_prompts ? 0 : 3));
+    }
     int kh = U(34), kx = mx;
     for (const Key& k : help) prompt(kx, h - U(38) - kh / 2, kh, k.pad, k.key, k.what);
 }
@@ -1646,7 +1674,7 @@ bool Frontend::open_drop(Id id) {
             if (it.id == id) return it.value;
         return std::wstring();
     };
-    if (id == OPT_KEYS) return false;   // its own page, not a list
+    if (id == OPT_KEYS || fly_row(id)) return false;   // its own page, not a list (DOGFIGHT's rows: they listen)
     drop_.clear();
     drop_in_use_ = -1;
     if (id == OPT_RESOLUTION) {
@@ -1948,6 +1976,7 @@ bool Frontend::draw(int w, int h, std::vector<uint32_t>& out) {
         draw_options_page(list, over_game);
         if (drop_open_) draw_drop();
         if (restart_open_) draw_restart();
+        if (listening_flight()) draw_flight_listen();
         dirty_ = gliding_;   // a band gliding: drawn again every refresh
         fade_in();
         return true;

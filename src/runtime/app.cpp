@@ -509,6 +509,9 @@ int main(int argc, char** argv) {
     static_assert(sizeof(frontend.keys) == sizeof(g_keys), "KEYS: the menu's table is the game's");
     keys::load("save/controls.ini", g_keys);
     std::memcpy(frontend.keys, g_keys, sizeof(g_keys));
+    // OPTIONS > CONTROLS > DOGFIGHT: the mode's own axes and buttons (flight_bindings.h), in save/dogfight_controls.ini
+    flight::load("save/dogfight_controls.ini", g_flight);
+    frontend.flight = g_flight;
     // The menus are being driven with a gamepad: no mouse pointer until the mouse moves
     bool pad_in_menu = false;
     UiOverlay ui;
@@ -824,6 +827,11 @@ int main(int argc, char** argv) {
         }
         // DOGFIGHT's own menu, MAIN MENU: out of the mode, as the pause menu's
         // QUIT TO MAIN MENU (the game it stood on goes on to its end, unseen)
+        // DOGFIGHT's own menu, CONTROLS: OPTIONS > CONTROLS at its rows, back to it on BACK
+        if (dogfight_take_controls() && g_opt.menu) {
+            frontend.open_dogfight_controls();
+            g_menu_open = g_hold = true;
+        }
         if (dogfight_take_menu()) {
             g_dogfight = 0;
             arcade_join = 0;
@@ -948,6 +956,10 @@ int main(int argc, char** argv) {
                     s.display_mode = presenter.mode();   // (a FULLSCREEN the monitor refused: BORDERLESS)
                     save_settings();
                     frontend.invalidate();
+                    break;
+                case Frontend::Action::FlightChanged:   // DOGFIGHT's axes and buttons: at once, and kept
+                    g_flight = frontend.flight;
+                    if (!flight::save("save/dogfight_controls.ini", g_flight)) printf("[flight] could not write save/dogfight_controls.ini\n");
                     break;
                 case Frontend::Action::KeysChanged:   // KEYS: at once, and kept
                     std::memcpy(g_keys, frontend.keys, sizeof(g_keys));
@@ -1078,6 +1090,7 @@ int main(int argc, char** argv) {
                 frontend.invalidate();   // the key help: the other pad's buttons
             }
         }
+        if (frontend.active()) frontend.flight_devices(g_pads.devices());   // (DOGFIGHT's rows: listening, the LIVE bars)
         const bool keys_listening = frontend.listening_keys();
         {   // KEYS waiting for a key or button: a joystick's or the mouse's (the keyboard's come as keys)
             static keys::Listener listener;   // (asked every refresh: it keeps what is held)

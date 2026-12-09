@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "../dogfight/dogfight.h"
@@ -31,6 +33,7 @@
 //   5 = coin, 1 = start, mouse = the lever (left button fires, right is the
 //   second trigger), 6 / 2 = the second coin slot and start, F2 = test, F3 = service
 keys::Table g_keys = {};      // OPTIONS > GUNS > KEYS (save/controls.ini, app.cpp): besides the keys below
+flight::Bindings g_flight;    // OPTIONS > CONTROLS > DOGFIGHT (save/dogfight_controls.ini, app.cpp): DOGFIGHT's own axes and buttons
 bool g_menu_open = false;     // a menu has the controls
 bool g_block_buttons = false; // after a menu closes: buttons ignored until released
 static int g_p1_pad = -1;            // the gamepad aiming for player 1; -1: the mouse (whichever moved last)
@@ -450,7 +453,11 @@ static std::vector<AimTarget> aim_targets() {
 // only goes on from the tutorial's cards and answers its question);
 // the target lock on X, a flight stick's second button, T or the right mouse
 // button; the cockpit shown or hidden on Y, the stick's third button or C;
-// the braking turn on the left trigger, the stick's fourth button or Shift
+// the braking turn on the left trigger, the stick's fourth button or Shift.
+// The player's own axes and buttons (OPTIONS > CONTROLS > DOGFIGHT,
+// g_flight) are added to these; a device whose axes they name gives only
+// those axes (its usual ones off), a joystick whose buttons they name only
+// those buttons; a pad's buttons stay as they are (its menus' too)
 // DOGFIGHT's rumble on the pad being flown with: each event a kick of its
 // own on the big (low) and small (high) motors and the triggers' for a
 // moment, the strongest of those still going at each poll, over a steady
@@ -499,6 +506,50 @@ static void dogfight_rumble(int pad, bool live) {
     sent = any;
 }
 
+// The joystick last flown with, for the help: its axes (-1 none), whether it
+// has a lever, whether its usual axes and buttons are on (none of its own named)
+struct StickSeen {
+    int axes = -1;
+    bool throttle = false, usual_axes = true, usual_buttons = true;
+};
+
+// The help's words for the keys and a flight stick (dogfight_prompts), as
+// the player's own buttons and axes have them
+static void dogfight_prompts_update(const flight::Bindings& own, const StickSeen& seen) {
+    auto key_token = [](int code) {   // a key's name in braces, in capitals ("{F}", "{LEFT SHIFT}")
+        std::string name = nico::input_name(code), out = "{";
+        for (char ch : name) out += char(std::toupper(static_cast<unsigned char>(ch)));
+        return out + "}";
+    };
+    auto button_token = [](int code) { return "{BUTTON " + std::to_string(nico::input_button(code)) + "}"; };
+    DogfightPrompts keys, stick;   // (the keys' usual words: DogfightPrompts' own)
+    // The keys: a key of the player's own for a button instead of the usual ones
+    std::string* keys_words[flight::BUTTONS] = {&keys.fire, &keys.lock, &keys.view, &keys.brake};
+    for (int b = 0; b < flight::BUTTONS; b++)
+        if (own.buttons[b] > 0 && own.buttons[b] <= 255) *keys_words[b] = key_token(own.buttons[b]);
+    if (own.buttons[flight::LOCK] > 0 && own.buttons[flight::LOCK] <= 255) keys.lock_short = keys.lock;
+    if (own.buttons[flight::FIRE] > 0 && own.buttons[flight::FIRE] <= 255) keys.accept = keys.fire;
+    // A flight stick: its buttons (the first four, or the player's own), its
+    // lever, its twist; what it has not, the keys'
+    static const char* const USUAL[flight::BUTTONS] = {"{BUTTON 0}", "{BUTTON 1}", "{BUTTON 2}", "{BUTTON 3}"};
+    std::string* stick_words[flight::BUTTONS] = {&stick.fire, &stick.lock, &stick.view, &stick.brake};
+    for (int b = 0; b < flight::BUTTONS; b++) {
+        const int code = own.buttons[b];
+        *stick_words[b] = nico::is_joy_input(code) ? button_token(code) : code > 0 ? key_token(code) : seen.usual_buttons ? std::string(USUAL[b]) : *keys_words[b];
+    }
+    stick.lock_short = stick.lock, stick.accept = stick.fire;
+    stick.steer = "MOVE {STICK}";
+    const flight::AxisBinding& roll = own.axes[flight::ROLL];
+    stick.roll = roll.set() ? (roll.axis == 0 ? std::string("MOVE {STICK} SIDEWAYS") : "MOVE {AXIS " + std::to_string(roll.axis) + "}")
+                 : seen.usual_axes && seen.axes > 3 ? std::string("MOVE {AXIS 3}") : keys.roll;
+    if (own.axes[flight::THROTTLE].set() || (seen.usual_axes && seen.throttle)) stick.faster = "PUSH {THROTTLE} FORWARD", stick.slower = "PULL {THROTTLE} BACK";
+    static DogfightPrompts was_keys, was_stick;
+    static bool sent = false;
+    if (sent && keys == was_keys && stick == was_stick) return;
+    dogfight_set_prompts(keys, stick);
+    was_keys = keys, was_stick = stick, sent = true;
+}
+
 static void dogfight_controls(bool focused) {
     DogfightControls& c = g_dogfight_controls;
     float pitch = 0, yaw = 0, roll = 0, throttle = 0;
@@ -507,10 +558,22 @@ static void dogfight_controls(bool focused) {
     float nav_x = 0, nav_y = 0;   // (the question before the flight and DOGFIGHT's menus: the left stick, the d-pad and the arrows alone)
     // (the help's buttons: the pad last touched, the first connected until one is)
     static int last_pad = -1;
-    bool pad_touched = false, keys_touched = false;
+    bool pad_touched = false, keys_touched = false, stick_touched = false;
     if (last_pad >= 0 && !g_pads.pad(last_pad).connected) last_pad = -1;
     for (int i = 0; i < Gamepads::MAX && last_pad < 0; i++)
         if (g_pads.pad(i).connected) last_pad = i;
+    // The devices the player's own axes and buttons name: those only (a
+    // device's usual axes off when one of its axes is named, a joystick's
+    // usual buttons when one of its buttons is; a pad's buttons as they are)
+    const std::vector<flight::Device>& devices = g_pads.devices();
+    bool own_axes[Gamepads::MAX] = {}, own_buttons[Gamepads::MAX] = {};
+    for (size_t d = 0; d < devices.size(); d++) {
+        const int slot = devices[d].slot;
+        if (slot < 0 || slot >= Gamepads::MAX) continue;
+        own_axes[slot] = flight::names_axes(g_flight, int(d), devices);
+        own_buttons[slot] = !devices[d].pad && flight::names_buttons(g_flight, int(d), devices);
+    }
+    static int stick_slot = -1;   // (the joystick last flown with)
     if (focused && !g_menu_open) {
         for (int i = 0; i < Gamepads::MAX; i++) {
             const PadState& pad = g_pads.pad(i);
@@ -519,15 +582,44 @@ static void dogfight_controls(bool focused) {
             const bool touched = std::fabs(pad.fly[0]) + std::fabs(pad.fly[1]) + std::fabs(pad.fly[2]) + std::fabs(pad.fly[3]) > 0.35f ||
                                  pad.fly_triggers[0] > 0 || pad.fly_triggers[1] > 0 || pad.fly_fire || pad.fly_accept || pad.fly_back || pad.fly_lock || pad.fly_view || pad.fly_drift ||
                                  pad.fly_dpad[0] != 0 || pad.fly_dpad[1] != 0;
-            if (touched) last_pad = i, pad_touched = true;
-            yaw += pad.fly[0], pitch += pad.fly[1], roll += pad.fly[2];   // (stick back = nose up)
-            nav_x += pad.fly[0] + pad.fly_dpad[0], nav_y += pad.fly[1] + pad.fly_dpad[1];
-            throttle += pad.fly_triggers[1] - pad.fly_triggers[0];
-            if (pad.has_throttle) absolute = true, throttle = pad.fly_throttle;
-            fire |= pad.fly_fire, lock |= pad.fly_lock, view |= pad.fly_view, drift |= pad.fly_drift;
+            if (touched) {
+                last_pad = i;
+                if (pad.joystick || own_axes[i]) stick_touched = true;   // (a flight stick: its own help)
+                else pad_touched = true;
+                if (pad.joystick) stick_slot = i;
+            }
+            nav_x += pad.fly_dpad[0], nav_y += pad.fly_dpad[1];   // (its hat or d-pad: the menus, always)
             accept |= pad.fly_accept, back |= pad.fly_back;
+            if (!own_axes[i]) {   // (the rest: only what the player gave it)
+                yaw += pad.fly[0], pitch += pad.fly[1], roll += pad.fly[2];   // (stick back = nose up)
+                nav_x += pad.fly[0], nav_y += pad.fly[1];
+                if (pad.has_throttle) absolute = true, throttle = pad.fly_throttle;
+            }
+            if (!own_buttons[i]) {
+                if (!absolute) throttle += pad.fly_triggers[1] - pad.fly_triggers[0];
+                fire |= pad.fly_fire, lock |= pad.fly_lock, view |= pad.fly_view, drift |= pad.fly_drift;
+            }
         }
         if (g_pad_settings.invert & 2) pitch = -pitch;
+        {   // The player's own axes (their invert their own) and buttons
+            static float was[flight::AXES] = {};
+            for (int a = 0; a < flight::AXES; a++) {
+                bool ok = false;
+                const float v = flight::value(a, g_flight.axes[a], devices, &ok);
+                if (!ok) continue;
+                if (std::fabs(v - was[a]) > 0.2f) stick_touched = true, was[a] = v;
+                if (a == flight::THROTTLE) absolute = true, throttle = v;
+                else (a == flight::PITCH ? pitch : a == flight::ROLL ? roll : yaw) += v;
+                if (a == flight::PITCH) nav_y += v;
+                if (a == flight::YAW) nav_x += v;
+            }
+            bool* held[flight::BUTTONS] = {&fire, &lock, &view, &drift};
+            for (int b = 0; b < flight::BUTTONS; b++)
+                if (keys::code_held(g_flight.buttons[b], g_pads.joysticks())) {
+                    *held[b] = true;
+                    (nico::is_joy_input(g_flight.buttons[b]) ? stick_touched : keys_touched) = true;
+                }
+        }
         auto key = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
         float kx = float(key(VK_RIGHT)) - float(key(VK_LEFT)), ky = float(key(VK_DOWN)) - float(key(VK_UP));
         yaw += kx, pitch += ky;
@@ -551,7 +643,7 @@ static void dogfight_controls(bool focused) {
             GetCursorPos(&now);
             const bool moved = ms - begun > 500 && std::abs(now.x - was.x) + std::abs(now.y - was.y) > 4;
             was = now;
-            keys_touched = moved || kx != 0 || ky != 0 || key('A') || key('D') || key('W') || key('S') || key(VK_SPACE) || key(VK_LBUTTON) ||
+            keys_touched = keys_touched || moved || kx != 0 || ky != 0 || key('A') || key('D') || key('W') || key('S') || key(VK_SPACE) || key(VK_LBUTTON) ||
                            key('T') || key(VK_RBUTTON) || key('C') || key(VK_SHIFT) || key(VK_BACK);
         }
         if (!any_pad && kx == 0 && ky == 0) {   // the mouse (the lever it moves), past a dead zone round the middle
@@ -564,9 +656,14 @@ static void dogfight_controls(bool focused) {
     }
     c.pitch = std::clamp(pitch, -1.0f, 1.0f), c.yaw = std::clamp(yaw, -1.0f, 1.0f), c.roll = std::clamp(roll, -1.0f, 1.0f);
     c.absolute = absolute;
-    if (pad_touched) c.pad = true;
-    else if (keys_touched) c.pad = false;
+    if (pad_touched) c.pad = true, c.stick = false;
+    else if (stick_touched) c.pad = false, c.stick = true;
+    else if (keys_touched) c.pad = false, c.stick = false;
     if (last_pad < 0) c.pad = false;   // (no pad at all)
+    StickSeen seen;
+    for (const flight::Device& d : devices)
+        if (d.slot == stick_slot && stick_slot >= 0) seen = {int(d.axes.size()), g_pads.pad(stick_slot).has_throttle, !own_axes[stick_slot], !own_buttons[stick_slot]};
+    dogfight_prompts_update(g_flight, seen);
     c.playstation = nico::pad_style() == nico::PadStyle::PlayStation;   // (BUTTON PROMPTS, app.cpp)
     c.nav_x = std::clamp(nav_x, -1.0f, 1.0f), c.nav_y = std::clamp(nav_y, -1.0f, 1.0f);
     c.accept = accept;
