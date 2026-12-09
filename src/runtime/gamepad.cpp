@@ -372,6 +372,38 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
         std::copy(std::begin(now_down), std::end(now_down), std::begin(s.buttons));
         s.left_trigger = lt, s.right_trigger = rt;
     }
+    read_joysticks(focused);
+}
+
+// The pads and joysticks as plain joysticks, for the keys of OPTIONS >
+// CONTROLS > KEYS: each one's name, maker and product, and its buttons by
+// SDL's numbers (a pad's raw ones, not its gamepad buttons)
+void Gamepads::read_joysticks(bool focused) {
+    std::vector<nico::Joystick> all;
+    uint32_t ids[MAX] = {};
+    for (int i = 0; i < MAX; i++) {
+        const Slot& s = slot_[i];
+        SDL_Joystick* j = s.pad ? SDL_GetGamepadJoystick(s.pad) : s.joy;
+        if (!j) continue;
+        nico::Joystick stick;
+        const char* name = SDL_GetJoystickName(j);
+        stick.name = name ? name : "";
+        stick.vendor = SDL_GetJoystickVendor(j), stick.product = SDL_GetJoystickProduct(j);
+        const int buttons = std::max(0, SDL_GetNumJoystickButtons(j));
+        stick.down.assign(size_t(buttons), false);
+        // (the same device at the last poll: what it held then)
+        const nico::Joystick* was = nullptr;
+        for (size_t k = 0; k < joysticks_.size(); k++)
+            if (joystick_ids_[k] == s.id) was = &joysticks_[k];
+        for (int b = 0; b < buttons && focused; b++) {
+            stick.down[size_t(b)] = SDL_GetJoystickButton(j, b);
+            if (stick.down[size_t(b)] && (!was || size_t(b) >= was->down.size() || !was->down[size_t(b)])) stick.pressed.push_back(b);
+        }
+        ids[all.size()] = s.id;
+        all.push_back(std::move(stick));
+    }
+    joysticks_ = std::move(all);
+    std::copy(std::begin(ids), std::end(ids), std::begin(joystick_ids_));
 }
 
 // Accept, back and START pressed, and the direction held (0 up, 1 down,

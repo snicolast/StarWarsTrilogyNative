@@ -1,7 +1,0 @@
-# NicoEngine, which the game's module for it is made with (docs/NICOENGINE.md),
-# at the commit its archive's URL names: name, file, URL, SHA256, as in
-# deps.txt. Not in deps.txt on purpose: build.bat and NicoLauncher download
-# nothing of it beforehand, and CMake downloads it itself, so that a download
-# that fails leaves no module and never stops the game's own build.
-# tools/pin_engine.py moves it.
-NicoEngine NicoEngine-8750021369022d2c9aaf123182d15c6eedfbdb69.zip https://github.com/snicolast/NicoEngine/archive/8750021369022d2c9aaf123182d15c6eedfbdb69.zip 41afb98696baf85a82a3c991707e491baa2958e7dab01bb5693772b654017f60

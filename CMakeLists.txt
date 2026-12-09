@@ -138,6 +138,29 @@ FetchContent_Declare(SDL3
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(SDL3)
 
+# NicoEngine (third_party/deps.txt), whose code the game shares with The Lost
+# World: its controls' names and save/controls.ini (frame/settings.cpp: OPTIONS
+# > CONTROLS > KEYS, key_bindings.cpp), and the game's module for the engine
+# (the end of this file). Or from a checkout:
+#   cmake ... -DNICO_ENGINE_DIR=<a NicoEngine checkout>
+set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout (empty: downloaded at the commit in third_party/deps.txt)")
+file(TO_CMAKE_PATH "${NICO_ENGINE_DIR}" NICO_ENGINE_DIR)
+if(NOT NICO_ENGINE_DIR)
+    swt_dep(NicoEngine)
+    # (SOURCE_SUBDIR: a folder with no CMakeLists.txt, so only its sources are taken, not its project)
+    FetchContent_Declare(nicoengine
+        URL ${NicoEngine_URL}
+        URL_HASH ${NicoEngine_HASH}
+        DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+        SOURCE_SUBDIR render/shaders)
+    FetchContent_MakeAvailable(nicoengine)
+    set(NICO_ENGINE_DIR ${nicoengine_SOURCE_DIR})   # (not in the cache: the next configure takes the commit fixed then)
+endif()
+if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
+    message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
+endif()
+message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
+
 # miniz, to read swtrilgy.zip directly (rom_zip.cpp): downloaded once at
 # configure time like SDL3
 swt_dep(miniz)
@@ -302,6 +325,8 @@ add_executable(StarWarsTrilogy WIN32
     third_party/z80/z80.c
     src/runtime/inputs.cpp
     src/runtime/gamepad.cpp
+    src/runtime/key_bindings.cpp
+    ${NICO_ENGINE_DIR}/frame/settings.cpp   # (the controls' names and controls.ini: key_bindings.cpp)
     src/runtime/stats.cpp
     src/dogfight/dogfight.cpp
     src/dogfight/dogfight_cockpit.cpp
@@ -323,6 +348,7 @@ add_executable(StarWarsTrilogy WIN32
     src/ui/frontend.cpp
     src/ui/frontend_draw.cpp
     src/ui/frontend_settings.cpp
+    src/ui/frontend_keys.cpp
     src/video/r3d_state.cpp
     src/video/r3d_scene.cpp
     src/video/r3d_screen.cpp
@@ -351,6 +377,7 @@ if(GAME_IN_SOURCE_DIR)
 endif()
 target_include_directories(StarWarsTrilogy PRIVATE
     ${SHADER_OUT}
+    ${NICO_ENGINE_DIR}/frame   # settings.h, controls.h (key_bindings.h)
     src/runtime
     src/video
     ${GEN_DIR}
@@ -518,80 +545,17 @@ endif()
 
 # The game as a module of NicoEngine's (docs/NICOENGINE.md): nico_swt.dll in
 # build/, where nicoengine.toml names it for the engine, made with the
-# engine's cmake/nico_game_module.cmake from the NicoEngine commit
-# third_party/nicoengine.txt fixes (moving it on is a pull request that
-# changes that line: tools/pin_engine.py), or from a checkout:
-#   cmake ... -DNICO_ENGINE_DIR=<a NicoEngine checkout>
+# engine's cmake/nico_game_module.cmake from the NicoEngine above.
 # Its side (src/engine/), its scene builder and emulator as the engine runs
 # them, the engine's Model 3 adapter, and the program and the 68000 above,
 # the same objects as the game's. StarWarsTrilogy.exe never loads it and is
-# built the same without it: without the program (no ROM), on a system other
-# than Windows, or when the engine could not be downloaded, there is none
+# built the same without it: without the program (no ROM) or on a system
+# other than Windows, there is none
 if(WIN32 AND GEN_SOURCES)
-    set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout to make the game's module with (empty: downloaded at the commit in third_party/nicoengine.txt)")
-    file(TO_CMAKE_PATH "${NICO_ENGINE_DIR}" engine_dir)
-    if(NOT engine_dir)
-        # (downloaded once, unpacked in a folder of that commit's: a new
-        # commit is unpacked anew, its files with the time of unpacking, so
-        # nothing made from the last one is taken for newer)
-        file(STRINGS ${CMAKE_SOURCE_DIR}/third_party/nicoengine.txt line REGEX "^NicoEngine ")
-        string(STRIP "${line}" line)
-        string(REGEX REPLACE "[ \t]+" ";" line "${line}")
-        list(GET line 1 engine_file)
-        list(GET line 2 engine_url)
-        list(GET line 3 engine_hash)
-        string(REGEX REPLACE "\\.zip$" "" engine_name "${engine_file}")
-        set(engine_zip ${CMAKE_SOURCE_DIR}/third_party/downloads/${engine_file})
-        set(engine_root ${CMAKE_BINARY_DIR}/nicoengine/${engine_name})
-        if(NOT EXISTS ${engine_root}/.unpacked)
-            set(engine_ok TRUE)
-            if(EXISTS ${engine_zip})
-                file(SHA256 ${engine_zip} got)
-                if(NOT got STREQUAL engine_hash)
-                    file(REMOVE ${engine_zip})
-                endif()
-            endif()
-            if(NOT EXISTS ${engine_zip})
-                # (its SHA256 checked after: EXPECTED_HASH would make a failed download an error)
-                file(DOWNLOAD ${engine_url} ${engine_zip}.part STATUS got
-                     TIMEOUT 300 INACTIVITY_TIMEOUT 30)   # (no network: given up on soon, the game builds)
-                list(GET got 0 code)
-                list(GET got 1 why)
-                if(code EQUAL 0)
-                    file(SHA256 ${engine_zip}.part got_hash)
-                    if(NOT got_hash STREQUAL engine_hash)
-                        set(code 1)
-                        set(why "its SHA256 is ${got_hash}, not ${engine_hash}")
-                    endif()
-                endif()
-                if(code EQUAL 0)
-                    file(RENAME ${engine_zip}.part ${engine_zip})
-                else()
-                    file(REMOVE ${engine_zip}.part)
-                    message(WARNING "NicoEngine could not be downloaded (${why}): no module of the game for it this time. "
-                                    "The game builds all the same; save ${engine_url} as ${engine_zip} for the module")
-                    set(engine_ok FALSE)
-                endif()
-            endif()
-            if(engine_ok)
-                file(REMOVE_RECURSE ${engine_root})
-                file(ARCHIVE_EXTRACT INPUT ${engine_zip} DESTINATION ${engine_root} TOUCH)
-                file(TOUCH ${engine_root}/.unpacked)
-            endif()
-        endif()
-        # (the archive holds one folder, named after the repository and the commit)
-        file(GLOB found ${engine_root}/*/cmake/nico_game_module.cmake)
-        set(engine_dir)
-        if(found)
-            list(GET found 0 found)
-            get_filename_component(found "${found}" DIRECTORY)
-            get_filename_component(engine_dir "${found}" DIRECTORY)
-        endif()
-    endif()
-    if(engine_dir AND EXISTS ${engine_dir}/cmake/nico_game_module.cmake)
-        include(${engine_dir}/cmake/nico_game_module.cmake)
+    if(EXISTS ${NICO_ENGINE_DIR}/cmake/nico_game_module.cmake)
+        include(${NICO_ENGINE_DIR}/cmake/nico_game_module.cmake)
         nico_model3_module(swt PROGRAM swt_program MUSASHI swt_musashi)
-    elseif(engine_dir)
-        message(WARNING "No NicoEngine in ${engine_dir} (no cmake/nico_game_module.cmake): no module of the game for it")
+    else()
+        message(WARNING "No NicoEngine in ${NICO_ENGINE_DIR} (no cmake/nico_game_module.cmake): no module of the game for it")
     endif()
 endif()

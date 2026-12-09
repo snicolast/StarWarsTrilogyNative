@@ -186,7 +186,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_EXPLOSIONS, GRAPHICS_TAB, L"EFFECTS"},
     {OPT_VOLUME, AUDIO_TAB, L"VOLUME"}, {OPT_MUSIC, AUDIO_TAB}, {OPT_MENU_MUSIC, AUDIO_TAB},
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_REAR, AUDIO_TAB}, {OPT_SAMPLES, AUDIO_TAB},
-    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
+    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"}, {OPT_KEYS, CONTROLS_TAB},
     {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"}, {OPT_POINTER, CONTROLS_TAB},
     {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB},
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
@@ -323,6 +323,9 @@ std::vector<Frontend::Item> Frontend::items() const {
             L"Shadows from a shadow map and occlusion from the depth, as without ray tracing",
             L"Sun shadows traced through the world: every ship, walker and tree, soft with distance",
             L"Also the ambient occlusion: corners and the ground under things, even off screen"};
+        int keys_set = 0;   // KEYS: how many of the player's own
+        for (const auto& action : keys)
+            for (int k : action) keys_set += k != 0;
         std::wstring connected = L"NONE";   // the pads' names, as short as the value column takes
         if (!gamepads.empty()) {
             connected.clear();
@@ -448,7 +451,10 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_CONNECTED, L"CONNECTED", connected,
                  gamepads.empty() ? L"No gamepad found.  Plug one in: it shows here as soon as the game sees it"
                                   : L"Found: " + gamepads,
-                 false}};
+                 false},
+                {OPT_KEYS, L"KEYS", keys_set ? std::to_wstring(keys_set) + L" ADDED" : std::wstring(L"NONE ADDED"),
+                 L"More keys and buttons for COIN, START, EVENT and the triggers: a key, a joystick's button (a coin or EVENT "
+                 L"USB board, a light gun in gamepad mode) or the mouse's middle, 4 or 5 button"}};
         std::vector<Item> list = {{TABS, L"", L"", pad_prompts ? L"LB / RB change the section"
                                                                : L"Q / E or Tab change the section, or click one"}};
         for (const OptionTab& o : OPTION_TABS)   // the open section's rows, in OPTION_TABS' order
@@ -539,6 +545,12 @@ void Frontend::activate(const Item& it, int dir) {
     case DEBUG_STAGE: debug_stage_ = it.index; open(Screen::Debug); break;
     case DEBUG_PHASE: debug_choice = debug_stage_ * 4 + it.index; push(Action::StartDebug); break;
     case DOGFIGHT: open(Screen::Dogfight); break;
+    case OPT_KEYS:   // its own page (frontend_keys.cpp), from the options or the pause's settings
+        open(Screen::Keys);
+        keys_row_ = keys_col_ = 0;
+        keys_listen_ = false;
+        keys_note_.clear();
+        break;
     case SQUADRON_BATTLE: push(Action::StartDogfight); break;
     case DOGFIGHT_TUTORIAL: dogfight_repeat_tutorial(); push(Action::Resume); break;   // (the pause in DOGFIGHT)
     case TABS: case REC_ROW: case OPT_CONNECTED: case OPT_TELEMETRY_FORMAT: break;   // nothing to change
@@ -705,6 +717,11 @@ void Frontend::back() {
         selected_ = options_from_pause_ ? 1 : index_of(OPTIONS);   // where the options were opened from
         break;
     case Screen::Records: open(Screen::Main); selected_ = index_of(RECORDS); break;
+    case Screen::Keys:   // back to its row
+        open(Screen::Options);
+        tab_ = CONTROLS_TAB;
+        selected_ = std::max(1, index_of(OPT_KEYS));
+        break;
     case Screen::Dogfight: open(Screen::Play); selected_ = index_of(DOGFIGHT); break;
     case Screen::Pause: push(Action::Resume); break;
     case Screen::Main: selected_ = index_of(QUIT); dirty_ = true; break;
@@ -733,6 +750,7 @@ bool Frontend::key(int vk) {
         if (vk == VK_ESCAPE || vk == VK_BACK) push(Action::CancelPlay);
         return true;
     }
+    if (screen_ == Screen::Keys) return keys_key(vk);
     if (drop_open_) return drop_key(vk);
     if (restart_open_) {
         switch (vk) {
@@ -747,7 +765,7 @@ bool Frontend::key(int vk) {
     if (screen_ == Screen::Options && (vk == VK_RETURN || vk == VK_SPACE) && selected_ > 0 && selected_ < n &&
         list[selected_].id >= OPT_DISPLAY && list[selected_].enabled && open_drop(list[selected_].id))   // its list
         return true;
-    bool option_row = selected_ < n && list[selected_].id >= OPT_DISPLAY;
+    bool option_row = selected_ < n && list[selected_].id >= OPT_DISPLAY && list[selected_].id != OPT_KEYS;   // (KEYS: ENTER opens it)
     bool tabs_row = selected_ < n && list[selected_].id == TABS;
     if (screen_ == Screen::Records) switch (vk) {   // sections and rows as on the settings page; nothing to change
         case 'Q': case VK_PRIOR: case VK_LEFT: case 'A': set_tab(tab_ - 1); return true;
@@ -791,6 +809,10 @@ bool Frontend::key(int vk) {
 void Frontend::mouse_move(int x, int y) {
     if (screen_ == Screen::Splash) return;
     mouse_y_ = y;
+    if (screen_ == Screen::Keys) {
+        keys_hover(POINT{x, y});
+        return;
+    }
     if (restart_open_) {   // the button under the pointer
         for (int b = 0; b < 2; b++)
             if (PtInRect(&restart_buttons_[b], POINT{x, y}) && b != restart_button_) restart_button_ = b, dirty_ = true;
@@ -817,6 +839,10 @@ void Frontend::click(int x, int y) {
     }
     if (starting) return;
     POINT p{x, y};
+    if (screen_ == Screen::Keys) {
+        keys_click(p);
+        return;
+    }
     if (restart_open_) {   // only its two buttons
         for (int b = 0; b < 2; b++)
             if (PtInRect(&restart_buttons_[b], p)) restart_choose(b);
@@ -859,6 +885,10 @@ void Frontend::click(int x, int y) {
 
 void Frontend::wheel(int x, int y, int delta) {
     if (starting || screen_ == Screen::Splash || restart_open_) return;
+    if (screen_ == Screen::Keys) {
+        if (!keys_listen_) keys_key(delta > 0 ? VK_UP : VK_DOWN);
+        return;
+    }
     if (drop_open_) {
         drop_key(delta > 0 ? VK_UP : VK_DOWN);
         return;
@@ -868,7 +898,8 @@ void Frontend::wheel(int x, int y, int delta) {
     bool on_value = hovered_ >= 0 && hovered_ < int(values_.size()) && values_[hovered_].left >= 0 &&
                     x >= values_[hovered_].left;
     bool scrolls = (screen_ == Screen::Options || screen_ == Screen::Records) && options_scroll_;
-    if (hovered_ >= 0 && hovered_ < int(list.size()) && list[hovered_].id >= OPT_DISPLAY && (on_value || !scrolls)) {
+    if (hovered_ >= 0 && hovered_ < int(list.size()) && list[hovered_].id >= OPT_DISPLAY && list[hovered_].id != OPT_KEYS &&
+        (on_value || !scrolls)) {
         int keep = hovered_;   // over a value: change it
         hovered_ = -1;   // no wrap-around from the wheel
         activate(list[keep], delta > 0 ? +1 : -1);
@@ -1387,12 +1418,12 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
             vx0 = right - text(ROW, label_px, it.value, right, ty, 2,
                                sel && it.enabled ? gold : Style{vc, vc, 0, 0, 1, it.enabled ? U(2) : 0});
         }
-        if (sel && it.enabled && !rec) {   // (a record has nothing to change)
-            triangle(vx0 - U(20), cy, U(14), -1, GOLD_BOTTOM, 1);
+        if (sel && it.enabled && !rec) {   // (a record has nothing to change; KEYS opens its page: one arrow)
+            if (it.id != OPT_KEYS) triangle(vx0 - U(20), cy, U(14), -1, GOLD_BOTTOM, 1);
             triangle(right + U(13), cy, U(14), +1, GOLD_BOTTOM, 1);
         }
         hit_[size_t(1 + k)] = {rows_x0 - U(18), y, rows_x1 + U(4), y + row_h};
-        values_[size_t(1 + k)] = {vx0 - U(40), vx0 - U(4), right + U(2)};
+        values_[size_t(1 + k)] = it.id == OPT_KEYS ? ValueArea{-1, 0, 0} : ValueArea{vx0 - U(40), vx0 - U(4), right + U(2)};
         y += row_h;
         last_shown = k;
     }
@@ -1597,6 +1628,7 @@ bool Frontend::open_drop(Id id) {
             if (it.id == id) return it.value;
         return std::wstring();
     };
+    if (id == OPT_KEYS) return false;   // its own page, not a list
     drop_.clear();
     drop_in_use_ = -1;
     if (id == OPT_RESOLUTION) {
@@ -1845,7 +1877,7 @@ bool Frontend::draw(int w, int h, std::vector<uint32_t>& out) {
     }
     auto U = [&](float v) { return int(v * u_ + 0.5f); };
     bool over_game = this->over_game();
-    bool page = screen_ == Screen::Options || screen_ == Screen::Records;
+    bool page = screen_ == Screen::Options || screen_ == Screen::Records || screen_ == Screen::Keys;
     if (over_game) out.assign(size_t(w) * h, 0);
     else {
         if (bg_.empty()) backdrop_background();
@@ -1883,6 +1915,13 @@ bool Frontend::draw(int w, int h, std::vector<uint32_t>& out) {
         const double k = 0.5 - 0.5 * std::cos(now_seconds() * 2.6);
         saber(left + half + int(k * double(right - left - 2 * half)), y, half);
         dirty_ = true;   // it moves: drawn again every refresh
+        fade_in();
+        return true;
+    }
+    if (screen_ == Screen::Keys) {   // KEYS, in the settings page's look
+        hit_.clear();
+        draw_keys(over_game);
+        dirty_ = false;
         fade_in();
         return true;
     }

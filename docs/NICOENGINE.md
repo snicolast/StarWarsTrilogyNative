@@ -69,17 +69,16 @@ adapter reads them (`NICO_IN_ENGINE`), the emulator and the sound as
 frames. On Windows the recompiled program and the 68000 (`swt_program`,
 `swt_musashi`) are object libraries, the same objects `StarWarsTrilogy.exe`
 links, compiled with its options, so they are compiled once. Without the
-program (no ROM), on another system, or when NicoEngine could not be
-downloaded, there is no module, and the game builds as before.
+program (no ROM) or on another system, there is no module, and the game
+builds as before.
 
 - **Which NicoEngine**: one commit, written with its archive's URL and
-  SHA256 in `third_party/nicoengine.txt`. CMake downloads it itself (about
-  5 MB, with no git) and unpacks it in the build folder under that commit's
-  name. It is not in `third_party/deps.txt` or `hub.toml` on purpose:
-  `build.bat` and NicoLauncher download nothing of it beforehand, so a
-  download that fails (no network, GitHub down) only leaves the module out,
-  with a warning, and never stops the game's own build. Moving to another
-  commit is a pull request: `python tools/pin_engine.py <commit>`.
+  SHA256 in `third_party/deps.txt` and `hub.toml` (the same in both:
+  `python tools/pin_engine.py <commit>` writes them). `build.bat`
+  (`tools/get_deps.bat`), NicoLauncher and CMake download it as the other
+  libraries (about 5 MB). The game itself also compiles a part of it: the
+  controls' names and `save/controls.ini` (`frame/settings.cpp`, for OPTIONS >
+  CONTROLS > KEYS), as The Lost World does, so the engine is needed to build.
 - **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
 - **The checks** (`clang-windows.yml`) build the module with a stand-in in
   the place of the program, and check it exports `nico_game_entry` alone.

@@ -23,11 +23,11 @@
 
 class Frontend {
 public:
-    enum class Screen { None, Splash, Main, Play, Options, Pause, Records, Debug, Dogfight };
+    enum class Screen { None, Splash, Main, Play, Options, Pause, Records, Debug, Dogfight, Keys };
     // DisplayChanged: MODE or RESOLUTION, applied to the window at once.
     // Restart: RESTART NOW (app.cpp saves, closes and starts the game again)
     enum class Action { None, StartArcade, Resume, Quit, DisplayChanged, SettingsChanged,
-                        QuitToMenu, StartDebug, Restart, CancelPlay, StartDogfight };
+                        QuitToMenu, StartDebug, Restart, CancelPlay, StartDogfight, KeysChanged };
 
     bool init(const std::string& font_dir);
     void shutdown();
@@ -41,7 +41,7 @@ public:
     void open_splash();
     bool splash() const { return screen_ == Screen::Splash; }
     // The menu is over the frozen game (pause and its settings)
-    bool over_game() const { return screen_ == Screen::Pause || (screen_ == Screen::Options && options_from_pause_); }
+    bool over_game() const { return screen_ == Screen::Pause || ((screen_ == Screen::Options || screen_ == Screen::Keys) && options_from_pause_); }
 
     // Window input; true when the menu used it
     bool key(int vk);
@@ -75,6 +75,18 @@ public:
     // BACK, the right button) gives it up (Action::CancelPlay, app.cpp)
     bool starting = false;
 
+    // OPTIONS > CONTROLS > KEYS (frontend_keys.cpp): the player's own keys and
+    // buttons for COIN, START, EVENT, FIRE and SECOND TRIGGER, two each
+    // (key_bindings.h's table: NicoEngine's input codes, 0 none). app.cpp
+    // fills it from save/controls.ini and saves it on KeysChanged
+    static constexpr int KEY_ACTIONS = 5;
+    int keys[KEY_ACTIONS][2] = {};
+    // Waiting for a key or button: app.cpp hands it what else was pressed (a
+    // joystick's button, the mouse's middle, 4 or 5: keys::Listener), the
+    // keyboard's come through key(). The pads' menu keys wait meanwhile
+    bool listening_keys() const { return screen_ == Screen::Keys && keys_listen_; }
+    void heard_input(int code);
+
     // RECORDS screen (runtime/stats.h): the window keeps this copy up to date while it is open
     StatsView records;
 
@@ -91,7 +103,7 @@ private:
         OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_HDR, OPT_SHARPEN,
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
         OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
-        OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS,
+        OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS,
     };
     struct Item {
         Id id;
@@ -216,6 +228,20 @@ private:
     void drop_pick(int i);
     bool drop_key(int vk);
     void draw_drop();
+
+    // KEYS (frontend_keys.cpp): the chosen row (KEY_ACTIONS: BACK) and column,
+    // waiting for the key or button since when, what just happened ("" nothing)
+    void draw_keys(bool over_game);
+    bool keys_key(int vk);
+    void keys_click(POINT p);
+    void keys_hover(POINT p);
+    void keys_take(int code);
+    int keys_row_ = 0, keys_col_ = 0;
+    bool keys_listen_ = false;
+    double keys_listen_at_ = 0;
+    std::wstring keys_note_;
+    std::vector<RECT> keys_cells_;   // as drawn: row * 2 + column
+    RECT keys_back_{};               // BACK (CANCEL while it waits), as drawn
 
     // The splash screens: their pictures, which one is on and since when
     std::vector<Picture> splash_;
