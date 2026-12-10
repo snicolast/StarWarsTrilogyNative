@@ -274,7 +274,8 @@ const NicoGame TABLE = {
         NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK |   // space: its star field drawn anew, the films' look,
         NICO_TOUCH_EXPLOSIONS |                               // its explosions drawn anew (live_before_build),
         NICO_TOUCH_GLOW_LIGHT | NICO_TOUCH_GLOSSY_BLACK | NICO_TOUCH_SAND |   // the duels: the sabres' light, Vader, the sand,
-        NICO_TOUCH_FILL_GAPS,                                 // the cracks between the scenery's pieces filled
+        NICO_TOUCH_FILL_GAPS |                                // the cracks between the scenery's pieces filled,
+        NICO_TOUCH_RELIEF,                                    // the textures read as relief near the camera
 };
 
 }   // namespace
