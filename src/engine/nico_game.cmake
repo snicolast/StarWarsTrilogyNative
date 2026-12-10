@@ -23,7 +23,7 @@ set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 
 # The Model 3 adapter, which reads the game's frames: the engine always takes
-# the scene builder and the 2D of src/video (r3d_state, r3d_scene, r3d_screen,
+# the scene builder and the 2D of src/video (r3d_scene, r3d_screen,
 # r3d_world, tilegen, sky_pack, image_io); these are this game's own besides
 # (from src/video): the explosions its builder draws, whose sounds they play
 # (src/audio/explosion_sound.cpp), and its debugging switches
@@ -32,23 +32,21 @@ set(NICO_GAME_BOARD model3)
 set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp
     r3d_catalog.cpp native_images.cpp)
 
-# The game running inside the engine: the cabinet's game alone. The emulator
-# of the board, its drive board and its sound, from src/. The menus, the
-# records, the telemetry and the guns' outputs of the PC edition are not
-# compiled: live_host.cpp stands for them. Its Step 2.1 board has no 53C810
+# The game running inside the engine: the cabinet's game alone, on the
+# engine's Model 3 board and sound board (its kit: model3/board, model3/sound,
+# docs/MODEL3_BOARD.md), as the game's own program runs on them
+set(NICO_GAME_KIT board sound)
+# and this game's own part of them from src/: its part of the board
+# (runtime.cpp), its drive board, its music board and its sound's touches.
+# The menus, the records, the telemetry and the guns' outputs of the PC
+# edition are not compiled: live_host.cpp stands for them
 set(NICO_GAME_LIVE_SOURCES
     runtime/runtime.cpp
-    runtime/eeprom.cpp
-    runtime/disk_writer.cpp
-    runtime/jtag.cpp
     runtime/drive_board.cpp
     runtime/inputs.cpp
     runtime/game_flow.cpp
     runtime/aim_hooks.cpp
-    audio/audio_out.cpp
-    audio/audio_stream.cpp
-    audio/scsp.cpp
-    audio/sound_board.cpp
+    audio/cabinet_sound.cpp
     audio/dsb2.cpp
     # DOGFIGHT (private branch): runtime.cpp runs its flight and its engines'
     # sound; never asked for inside the engine, but linked all the same

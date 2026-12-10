@@ -35,7 +35,7 @@
 #include "rom_zip.h"
 #include "runtime.h"
 #include "stats.h"
-#include "../audio/sound_board.h"
+#include "../audio/cabinet_sound.h"
 #include "../ui/achievement_toast.h"
 #include "../ui/frontend.h"
 #include "../ui/menu_music.h"
@@ -320,9 +320,9 @@ int main(int argc, char** argv) {
         if (!g_opt.wav_path.empty()) g_sound.dump_wav(g_opt.wav_path.c_str());
         apply_sound_options();
     }
-    g_ram = static_cast<uint8_t*>(calloc(RAM_SIZE + 8, 1));
+    board_setup();   // the engine's Model 3 board, with this game's part of it (runtime.cpp)
     CreateDirectoryA("save", nullptr);
-    CreateDirectoryA("out", nullptr);   // dumps, screenshots, out/missing.txt
+    CreateDirectoryA("out", nullptr);   // dumps, screenshots
     g_eeprom.load("save/eeprom.bin", false);
     // GUN OUTPUTS from the command line (the window opens it as the menu says otherwise)
     if (!g_opt.outputs_log.empty() && !gun_outputs_log(g_opt.outputs_log.c_str())) {

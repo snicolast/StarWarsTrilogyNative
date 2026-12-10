@@ -52,11 +52,12 @@ jobs:
         run: ctest --test-dir build/cmake --output-on-failure
       - name: Compile the game's own files
         run: |
-          # Every object of the game but runtime.cpp, which includes the
-          # recompiled code's fns.h. Compiled, not linked
+          # Every object of the game but runtime.cpp and the engine's
+          # board.cpp, which include the recompiled code's fns.h. Compiled,
+          # not linked
           ninja -C build/cmake -t targets all |
             sed -n 's|^\(CMakeFiles/StarWarsTrilogy\.dir/.*\.o\): .*|\1|p' |
-            grep -v '/src/runtime/runtime\.cpp\.o$' > "$RUNNER_TEMP/objects.txt"
+            grep -v -e '/src/runtime/runtime\.cpp\.o$' -e '/model3/board/board\.cpp\.o$' > "$RUNNER_TEMP/objects.txt"
           grep -q 'win32_linux\.cpp\.o$' "$RUNNER_TEMP/objects.txt"   # the list is the game's
           echo "$(wc -l < "$RUNNER_TEMP/objects.txt") files"
           xargs ninja -C build/cmake < "$RUNNER_TEMP/objects.txt"

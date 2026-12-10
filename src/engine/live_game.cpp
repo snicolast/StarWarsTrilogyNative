@@ -37,7 +37,7 @@
 #include "ppc_rt.h"
 #include "r3d_scene.h"
 #include "r3d_screen.h"
-#include "runtime.h"   // (and with it the game's sound: src/audio)
+#include "runtime.h"   // (and with it the board and the game's sound: the engine's kit, src/audio)
 
 extern Options g_opt;   // live_host.cpp: the cabinet as its EEPROM says
 
@@ -135,11 +135,7 @@ bool start_game(const std::string& data_dir, const std::string& save_dir, std::s
     g_sound.set_rear_boost(g_opt.rear_boost);
     g_audio.set_speakers(AudioStream::Speakers(g_opt.speakers));
 
-    g_ram = static_cast<uint8_t*>(calloc(RAM_SIZE + 8, 1));
-    if (!g_ram) {
-        error = "no memory for the game";
-        return false;
-    }
+    board_setup();   // the engine's Model 3 board, with this game's part of it (runtime.cpp)
     // The cabinet's memory (operator settings, rankings): one of the engine's
     // own, so the game's own program keeps the one it has
     CreateDirectoryA(save_dir.c_str(), nullptr);
@@ -158,9 +154,7 @@ bool start_game(const std::string& data_dir, const std::string& save_dir, std::s
     // The sight as big as the cabinet draws it: the game's own window draws
     // it smaller, and the emulator then takes the lever that much farther
     g_sight_scale = 1.0f;
-    g_boot_skip = g_fast_idle = !g_opt.show_boot;
-    g_sound.set_dsp_enabled(!g_boot_skip);
-    g_sound.set_muted(g_boot_skip);
+    set_unseen(!g_opt.show_boot);   // (and the sound's DSP off, muted, while unseen)
     // The game's code uses the original CPU's stack as memory and nests many
     // calls: it runs on a thread with 512 MB of stack, as in the game
     HANDLE thread = CreateThread(nullptr, 512u << 20, game_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);

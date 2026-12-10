@@ -15,7 +15,9 @@
 #include <deque>
 #include <vector>
 
-class Dsb2 {
+#include "sound_board.h"   // M68kBus
+
+class Dsb2 final : public M68kBus {
 public:
     bool init(std::vector<uint8_t> program, std::vector<uint8_t> mpeg);
     bool ready() const { return ready_; }
@@ -39,11 +41,11 @@ public:
     // music to `stereo` (interleaved L, R; full scale = `scale` per int16 step)
     void run(int samples, float* stereo, int stride, float scale);
 
-    // 68000 bus
-    uint8_t read8(uint32_t a);
-    uint16_t read16(uint32_t a) { return uint16_t(read8(a) << 8 | read8(a + 1)); }
-    void write8(uint32_t a, uint8_t v);
-    void write16(uint32_t a, uint16_t v) { write8(a, uint8_t(v >> 8)), write8(a + 1, uint8_t(v)); }
+    // 68000 bus (the engine's sound board points Musashi here while it runs: g_m68k_bus)
+    uint8_t read8(uint32_t a) override;
+    uint16_t read16(uint32_t a) override { return uint16_t(read8(a) << 8 | read8(a + 1)); }
+    void write8(uint32_t a, uint8_t v) override;
+    void write16(uint32_t a, uint16_t v) override { write8(a, uint8_t(v >> 8)), write8(a + 1, uint8_t(v)); }
 
 private:
     void decoder_byte(uint8_t b);

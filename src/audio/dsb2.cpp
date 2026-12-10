@@ -14,9 +14,13 @@
 
 extern "C" {
 #include "m68k.h"
-}
 
-Dsb2* g_dsb_bus = nullptr;   // the bus the Musashi callbacks use while the DSB2 runs (sound_board.cpp)
+// The disassembler's reads (third_party/musashi/m68kdasm.c), through the bus
+// the 68000 that runs sees (the engine's sound board's callbacks)
+unsigned int m68k_read_disassembler_8(unsigned int a) { return m68k_read_memory_8(a); }
+unsigned int m68k_read_disassembler_16(unsigned int a) { return m68k_read_memory_16(a); }
+unsigned int m68k_read_disassembler_32(unsigned int a) { return m68k_read_memory_32(a); }
+}
 
 namespace {
 // SWT_DSB_LOG: every command byte, decoder byte and stream started
@@ -39,9 +43,9 @@ void with_context(std::vector<uint8_t>& mine, Dsb2* bus, F fn) {
     std::vector<uint8_t> other(m68k_context_size());
     m68k_get_context(other.data());
     m68k_set_context(mine.data());
-    g_dsb_bus = bus;
+    g_m68k_bus = bus;   // (the engine's sound board: Musashi's reads and writes come here)
     fn();
-    g_dsb_bus = nullptr;
+    g_m68k_bus = nullptr;
     m68k_get_context(mine.data());
     m68k_set_context(other.data());
 }

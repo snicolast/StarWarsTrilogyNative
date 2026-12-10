@@ -35,7 +35,7 @@ Lost World port (Model 3 Step 1.5); this file lists what changed for Step 2.1.
   `0x90000000`, `0x94000000`, `0x98000000` (Real3D).
 - The game hooks (the sight and lever widened for widescreen, scores and phase
   results for the achievements) are listed with their addresses at the top of
-  `tools/recomp.py`; the runtime side is in `src/runtime/runtime.cpp` and
+  `tools/recomp.py`; the runtime side is in `src/runtime/aim_hooks.cpp` and
   `stats.cpp`. The vblank wait loops are not hooked yet (`IDLE_LOOPS`).
 
 ## Pipeline
@@ -44,8 +44,19 @@ Lost World port (Model 3 Step 1.5); this file lists what changed for Step 2.1.
 swtrilgy.zip ──romtool.py──▶ data/*.bin   (StarWarsTrilogy.exe also reads the zip directly: rom_zip.cpp)
 data/crom.bin ──analyze.py──▶ out/listing.asm, functions.txt, report.txt
               ──recomp.py──▶ build/gen/*.cpp  (one C++ function per PPC function)
-gen/*.cpp + runtime/ (memory, Real3D, SCSP, input) ──CMake──▶ StarWarsTrilogy.exe
+gen/*.cpp + NicoEngine's model3/board, model3/sound + runtime/ (the game's part) ──CMake──▶ StarWarsTrilogy.exe
 ```
+
+The board the program runs on (memory, devices, interrupts, the frame's
+timeline, the Real3D's memory, the EEPROM, the security chip) and the sound
+board (its 68000 and two SCSPs) are NicoEngine's Model 3 kit (its
+`docs/MODEL3_BOARD.md`), from the engine commit the game pins
+(`third_party/deps.txt`, `tools/pin_engine.py`). What is this cabinet's own is the game's:
+`src/runtime/runtime.cpp` (its `model3::BoardGame`: the lever's drive board,
+the I/O board's ports, the widened field of view, the boot run through
+unseen, DOGFIGHT's scene, --trace / --diff / --frames' report) and
+`src/audio/cabinet_sound.cpp` (the music board, the explosions' voices, the
+loud effects raised, DOGFIGHT's engines).
 
 ## Debugging switches
 
