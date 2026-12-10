@@ -13,8 +13,9 @@
 # renderer's own rules for a surface (the Death Star's) and the dark the
 # trench fades into ahead (its builder's depth_fade, read by the adapter); 9
 # space: the world in space and the star field (its builder's space, stars
-# and star_axes, read by the adapter), which the engine draws anew
-set(NICO_GAME_API 9)
+# and star_axes, read by the adapter), which the engine draws anew; 10 the
+# explosions drawn anew (particles of fire) while the player has them on
+set(NICO_GAME_API 10)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 

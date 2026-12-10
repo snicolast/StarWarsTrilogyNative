@@ -43,12 +43,19 @@ inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstanc
 // shadow, as the game's own renderer has it since its PR 147 (issue #112: the
 // shots drew dark lines on Hoth's snow).
 // The Death Star's surface (r3d_share_world) is a world seen from space: the
-// engine draws its night side with its lights (API 8, Remade surfaces). What
-// else only this game has is still its own renderer's alone (the sand, Vader).
+// engine draws its night side with its lights (API 8, Night side lights).
+// The explosions the builder draws anew (r3d_explosions.cpp, while the player
+// has Explosions on: live_game.cpp) are particles of fire the engine draws
+// (API 10): the part in the texture word, its age, its size or heat as the
+// game's own renderer reads them. What else only this game has is still its
+// own renderer's alone (the sand, Vader).
 inline uint32_t traits(uint32_t flags) {
     return ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
            ((flags & R3D_LUMINOUS) ? uint32_t(nico::Material::CastsNoShadow) : 0u) |
-           ((flags & R3D_DEATH_STAR) ? nico::Material::with(nico::Material::Surface::NightLights) : 0u);
+           ((flags & R3D_DEATH_STAR) ? nico::Material::with(nico::Material::Surface::NightLights) : 0u) |
+           ((flags & R3D_EXPLOSION) ? uint32_t(nico::Material::Particle | nico::Material::CastsNoShadow) |
+                                          nico::Material::with(nico::Material::ParticleKind::Fire)
+                                    : 0u);
 }
 
 // The builder as the adapter wants it: the frame as the arcade board drew it
@@ -57,7 +64,9 @@ inline uint32_t traits(uint32_t flags) {
 // and which one is the star field; and it marks no HUD to move to the sides)
 inline void setup_builder(R3DSceneBuilder& b) {
     b.set_procedural_sky(false);
-    r3d_set_swt_explosions(false);   // (the remade explosions live from frame to frame: the game's own are drawn)
+    // (the remade explosions live from frame to frame: in a frame by itself the
+    // game's own are drawn; the running game swaps them in, live_game.cpp)
+    r3d_set_swt_explosions(false);
     // A frame by itself: nothing is known of what the game was at. The game
     // that runs says it before each of its frames (live_game.h)
     r3d_set_swt_duel(false);
