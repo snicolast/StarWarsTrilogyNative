@@ -11,8 +11,10 @@
 # model3_tables.h), which lets the game be a module of its own; 7 the lever
 # module, which the engine runs and whose state it gives the game; 8 the
 # renderer's own rules for a surface (the Death Star's) and the dark the
-# trench fades into ahead (its builder's depth_fade, read by the adapter)
-set(NICO_GAME_API 8)
+# trench fades into ahead (its builder's depth_fade, read by the adapter); 9
+# space: the world in space and the star field (its builder's space, stars
+# and star_axes, read by the adapter), which the engine draws anew
+set(NICO_GAME_API 9)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 
