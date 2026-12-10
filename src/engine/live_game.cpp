@@ -257,7 +257,8 @@ const NicoGame TABLE = {
     model3_new_source, model3_new_live_frames,   // its frames: its snapshots', and the game running's
     EXTRAS ? 1 : 0,               // the renderer's extras on where a player never said (game_scene.h)
     lever_needs,
-    NICO_TOUCH_NIGHT_LIGHTS | NICO_TOUCH_DARK_AHEAD,   // the Death Star's night side, the trench's dark (game_scene.h)
+    NICO_TOUCH_NIGHT_LIGHTS | NICO_TOUCH_DARK_AHEAD |   // the Death Star's night side, the trench's dark (game_scene.h),
+        NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK,   // space: its star field drawn anew, the films' look
 };
 
 }   // namespace
