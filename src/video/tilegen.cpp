@@ -268,6 +268,7 @@ void TileGen::compose(const uint8_t* vram, const Output& out, SkyPack* sky) {
                     if (sky_coords && (c || !sky_coords[i]))
                         sky_coords[i] = 0xFF000000u | uint32_t(px & 255) << 16 | uint32_t(py & 255) << 8 |
                                         (sky_picture[layer]->slot - SkyPack::FIRST_SLOT) << 2 | uint32_t(pair) << 5 | uint32_t(sky_picture[layer]->upper) << 6 |
+                                        1u << 7 |   // (drawn anew: every sky of this pack is; NicoEngine reads it)
                                         uint32_t(py >> 8) << 1 | uint32_t(px >> 8);
                     continue;
                 }

@@ -31,7 +31,7 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting lit);
 void live_builder(R3DSceneBuilder& b, TexturePack& pictures);
 // Right after it: `scene` is what the builder made of that frame. Nothing here is read from it
 void live_after_build(const R3DScene& scene);
-// Whether the game's skies are to be drawn anew (game_scene.h, DRAWN_SKIES): this game has none such
+// Whether the game's skies are to be drawn anew (game_scene.h, DRAWN_SKIES): the player's Sky
 bool live_skies();
 // What the game has placed in its world by itself, from a table of its own
 // (nico::Live::objects), and its words for a report (nico::Live::report):
