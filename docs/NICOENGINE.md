@@ -15,7 +15,7 @@ The engine asks every game for the same things, through its **game API**
 what this game gives, where it is, and what in the game must not be deleted
 or renamed although the game itself may not use it.
 
-**API version kept: 9** (`src/engine/nico_game.cmake`, `NICO_GAME_API`).
+**API version kept: 10** (`src/engine/nico_game.cmake`, `NICO_GAME_API`).
 
 ## The game's side: `src/engine/`
 
@@ -40,7 +40,7 @@ EEPROM (kept apart from the game's own).
 | 1 | Identity | `game_scene.h` (`NAME`, `ID`, `REPO`, `EXE`), `nico_game.cmake` (`NICO_GAME_ID`, `NICO_GAME_BOARD`) |
 | 2 | Scene | `src/video/r3d_scene.*`: `R3DSceneBuilder` with `build`, `set_vrom`, `instances()`, and `R3DViewport::build_index`, `shares_world`, `stars` |
 | 3 | Frame state | `src/video/r3d_state.*`: `R3DFrameState`, and the game's snapshots |
-| 4 | Material traits | The builder's `R3D_*` vertex flags, which the engine's adapter turns into its materials; `game_scene.h`'s `traits`: what no shadow falls on (`R3D_NO_SHADOW`), what gives off light and casts none (`R3D_LUMINOUS`), and the Death Star's surface (`R3D_DEATH_STAR`: the engine's night side with its lights, `NICO_SURFACE_NIGHT_LIGHTS`, version 8). The world viewport's `depth_fade` (the trench) is the dark the engine fades the scenery into ahead; its `space`, the star field viewport's `stars` and the scene's `star_axes` are the engine's space (version 9) |
+| 4 | Material traits | The builder's `R3D_*` vertex flags, which the engine's adapter turns into its materials; `game_scene.h`'s `traits`: what no shadow falls on (`R3D_NO_SHADOW`), what gives off light and casts none (`R3D_LUMINOUS`), and the Death Star's surface (`R3D_DEATH_STAR`: the engine's night side with its lights, `NICO_SURFACE_NIGHT_LIGHTS`, version 8). The world viewport's `depth_fade` (the trench) is the dark the engine fades the scenery into ahead; its `space`, the star field viewport's `stars` and the scene's `star_axes` are the engine's space (version 9). The explosions `r3d_explosions.cpp` draws (`R3D_EXPLOSION`) are the engine's particles of fire (`NICO_PARTICLE_FIRE`, version 10), swapped in by `live_before_build` while the player has Explosions on (`NicoHost::touches_on`) |
 | 5 | Culled faces | Not kept by the builder: the engine's adapter finds them with a second build of the frame (`game_scene.h`, `KEEPS_BACKS`) |
 | 6 | Wide screen and HUD | The builder's `set_fov_widened`, `set_view_wide`, told before each frame (`live_before_build`); nothing of the screen goes out to the sides yet |
 | 7 | Packs and skies | None: the game's art is its menus' (Nico HD Packs), not read inside the engine |
@@ -56,7 +56,8 @@ the frames of pieces 2, 3, 5 and 6 go through it too (`new_source`,
 `new_live_frames`, made by the engine's Model 3 adapter in the module);
 version 7 is the lever module's; version 8 the renderer's rules for a
 surface (the Death Star's) and the dark ahead (the trench); version 9
-space: the world in space and the star field, which the engine draws anew. What the Model 3 adapter reads around each
+space: the world in space and the star field, which the engine draws anew;
+version 10 the explosions drawn anew while the player has them on. What the Model 3 adapter reads around each
 frame (`live_before_build`, `live_builder`, `live_after_build`,
 `live_skies`, `live_objects`, `live_report`) is still C++, compiled with it
 into the module, until the API has a part for the board.

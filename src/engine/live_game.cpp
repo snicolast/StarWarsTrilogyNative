@@ -258,7 +258,8 @@ const NicoGame TABLE = {
     EXTRAS ? 1 : 0,               // the renderer's extras on where a player never said (game_scene.h)
     lever_needs,
     NICO_TOUCH_NIGHT_LIGHTS | NICO_TOUCH_DARK_AHEAD |   // the Death Star's night side, the trench's dark (game_scene.h),
-        NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK,   // space: its star field drawn anew, the films' look
+        NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK |   // space: its star field drawn anew, the films' look,
+        NICO_TOUCH_EXPLOSIONS,                                // its explosions drawn anew (live_before_build)
 };
 
 }   // namespace
@@ -275,6 +276,11 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
     b.set_view_wide(std::max(1.0f, wide));
     r3d_set_swt_duel(g_swt_duel);
     r3d_set_swt_stage(g_swt_top_state);
+    // The explosions drawn anew while the player has them on (the engine's
+    // Explosions, API 10): the builder swaps the game's sprites for particles
+    // the engine draws (game_scene.h, traits), as the game's own window does
+    const bool asks = g_host && g_host->api_version >= 10 && g_host->touches_on;
+    r3d_set_swt_explosions(asks && (g_host->touches_on(g_host->self) & NICO_TOUCH_EXPLOSIONS) != 0);
 }
 void live_after_build(const R3DScene&) {}
 void live_builder(R3DSceneBuilder&, TexturePack&) {}
