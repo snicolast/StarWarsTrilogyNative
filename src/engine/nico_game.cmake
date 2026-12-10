@@ -17,8 +17,10 @@
 # explosions drawn anew (particles of fire) while the player has them on; 11
 # the light of what glows (its builder's glows, read by the adapter), and
 # Vader's glossy black and Tatooine's sand (game_scene.h, traits); 12 its HUD
-# out to the sides, the shield lower (hud_sides.h)
-set(NICO_GAME_API 12)
+# out to the sides, the shield lower (hud_sides.h); 13 Hoth's open sky in the
+# place of its dome (game_scene.h, open_sky), the cracks filled, and the
+# night sky and the sun's shafts on from the start (live_game.cpp, extras)
+set(NICO_GAME_API 13)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 

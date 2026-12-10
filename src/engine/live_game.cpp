@@ -57,16 +57,27 @@ const NicoHost* g_host = nullptr;
 bool g_timer_set = false;
 // The sound boards' gains, 0..10: 5 is the cabinet's own
 int g_volume = 5, g_music = 5;
+// The skies: 0 the cabinet's own, 1 drawn anew (the 2D skies' procedural
+// clouds, and Hoth's open sky in the place of its dome), as the game's own
+// program has them out of its ARCADE mode
+int g_sky = 1;
 
 // As the game's own load_rom, but a file that is missing is told to the caller
 bool rom_file(const char* name, std::vector<uint8_t>& out) { return load_rom(name, out, false) && !out.empty(); }
 
-// ---- The table's settings: the sound (the lever's and a pad's vibration are the engine's) ----
-constexpr size_t SETTINGS = 2;
+// ---- The table's settings: the sound and the skies (the lever's and a pad's vibration are the engine's) ----
+const char* const SKIES[] = {"Original", "Procedural"};
+constexpr size_t SETTINGS = 3;
 
 int setting(size_t index, NicoSetting* out) {
     *out = NicoSetting{};
     out->hint = out->unit = "";
+    if (index == 2) {
+        out->id = "sky", out->group = "Effects", out->label = "Sky", out->kind = NICO_SETTING_CHOICE;
+        out->choices = SKIES, out->value = g_sky, out->initial = 1, out->least = 0, out->most = 1, out->step = 1;
+        out->hint = "The skies drawn anew with soft clouds that drift, Hoth's too, or the cabinet's own";
+        return 1;
+    }
     if (index > 1) return 0;
     out->group = "Sound", out->kind = NICO_SETTING_LEVEL;
     out->initial = 5, out->least = 0, out->most = 10, out->step = 1;
@@ -81,6 +92,11 @@ int setting(size_t index, NicoSetting* out) {
 }
 
 int set(const char* id, int value) {
+    if (!strcmp(id, "sky")) {
+        if (value < 0 || value > 1) return 0;
+        g_sky = value;
+        return 1;
+    }
     if (value < 0 || value > 10) return 0;
     if (!strcmp(id, "volume")) {
         g_volume = value;
@@ -249,12 +265,16 @@ const NicoGame TABLE = {
     nullptr, nullptr,             // (no weather)
     nullptr, 0,                   // (no light guns' force feedback)
     model3_new_source, model3_new_live_frames,   // its frames: its snapshots', and the game running's
-    EXTRAS ? 1 : 0,               // the renderer's extras on where a player never said (game_scene.h)
+    // the renderer's extras on where a player never said (game_scene.h), with
+    // the night sky behind dark worlds and the sun's shafts, as the game's own
+    // program starts them (out of its ARCADE mode)
+    EXTRAS ? int(NICO_EXTRAS_ALL | NICO_EXTRAS_NIGHT_SKY | NICO_EXTRAS_SHAFTS) : 0,
     lever_needs,
     NICO_TOUCH_NIGHT_LIGHTS | NICO_TOUCH_DARK_AHEAD |   // the Death Star's night side, the trench's dark (game_scene.h),
         NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK |   // space: its star field drawn anew, the films' look,
         NICO_TOUCH_EXPLOSIONS |                               // its explosions drawn anew (live_before_build),
-        NICO_TOUCH_GLOW_LIGHT | NICO_TOUCH_GLOSSY_BLACK | NICO_TOUCH_SAND,   // the duels: the sabres' light, Vader, the sand
+        NICO_TOUCH_GLOW_LIGHT | NICO_TOUCH_GLOSSY_BLACK | NICO_TOUCH_SAND |   // the duels: the sabres' light, Vader, the sand,
+        NICO_TOUCH_FILL_GAPS,                                 // the cracks between the scenery's pieces filled
 };
 
 }   // namespace
@@ -279,10 +299,13 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
     // the engine draws (game_scene.h, traits), as the game's own window does
     const bool asks = g_host && g_host->api_version >= 10 && g_host->touches_on;
     r3d_set_swt_explosions(asks && (g_host->touches_on(g_host->self) & NICO_TOUCH_EXPLOSIONS) != 0);
+    // Hoth's sky dome left out while the skies are drawn anew: the engine
+    // draws its open sky there (game_scene.h, open_sky)
+    b.set_procedural_sky(g_sky != 0);
 }
 void live_after_build(const R3DScene&) {}
 void live_builder(R3DSceneBuilder&, TexturePack&) {}
-bool live_skies() { return false; }
+bool live_skies() { return g_sky != 0; }
 std::vector<nico::WorldObject> live_objects() { return {}; }
 std::string live_report(const std::vector<uint32_t>&) { return {}; }
 

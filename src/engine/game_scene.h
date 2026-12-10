@@ -71,6 +71,8 @@ inline uint32_t traits(const R3DVertex& x) {
 // the fighters in another: its builder always says which ones, shares_world,
 // and which one is the star field; and it marks no HUD to move to the sides)
 inline void setup_builder(R3DSceneBuilder& b) {
+    // (Hoth's sky dome is left out for the engine's open sky only while the
+    // game runs with its skies drawn anew: live_before_build)
     b.set_procedural_sky(false);
     // (the remade explosions live from frame to frame: in a frame by itself the
     // game's own are drawn; the running game swaps them in, live_game.cpp)
@@ -126,9 +128,21 @@ inline void bands(const R3DScene&, const nico::Picture* over, std::vector<nico::
 inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }
 
 // The game's skies drawn anew by its own code (the engine's
-// model3/screen_pack.h): it has none
-constexpr bool DRAWN_SKIES = false;
-inline void setup_skies(SkyPack&, bool) {}
+// model3/screen_pack.h): the 2D skies behind its stages (sky_pack.h, its
+// procedural clouds in the colours of each original), while the player has
+// Sky on Procedural (live_game.cpp, live_skies)
+constexpr bool DRAWN_SKIES = true;
+inline void setup_skies(SkyPack& sky, bool anew) { sky.set_procedural(anew); }
+
+// Hoth's sky dome, left out by the builder while the skies are drawn anew
+// (r3d_hide_sky_dome): the engine draws an open sky with drifting clouds in
+// its place (API 13), in the colours of the game's own renderer's day sky
+inline void open_sky(const R3DScene& s, nico::Frame::OpenSky& out) {
+    out.on = s.sky_dome_hidden;
+    if (!out.on) return;
+    const float top[3] = {0.40f, 0.56f, 0.80f}, horizon[3] = {0.74f, 0.83f, 0.93f}, haze[3] = {0.93f, 0.95f, 0.98f};
+    for (int i = 0; i < 3; i++) out.top[i] = top[i], out.horizon[i] = horizon[i], out.haze[i] = haze[i];
+}
 
 // The game's texture pack: it has none since it took its packs out of its
 // code (the engine's model3/game_packs.h). Nothing is loaded and no frame is
