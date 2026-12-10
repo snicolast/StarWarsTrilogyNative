@@ -11,6 +11,9 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[37] 2026-12-10
+- The arcade board and its sound board now come from NicoEngine, shared with the other Model 3 games, instead of a copy of their own (no change in play)
+
 [36] 2026-12-10
 - DOGFIGHT: your own axes and buttons for flight sticks, throttles and pedals (OPTIONS > CONTROLS, or CONTROLS in DOGFIGHT's menu). Move the control you want for PITCH, ROLL, YAW and THROTTLE, press the button or key you want for FIRE, TARGET LOCK, COCKPIT VIEW and BRAKING TURN, or let FLIGHT SETUP ask for all of them. A throttle that is a USB device of its own now works too
 - The tutorial's prompts show the buttons and axes as you set them
