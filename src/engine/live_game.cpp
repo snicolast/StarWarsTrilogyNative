@@ -259,7 +259,8 @@ const NicoGame TABLE = {
     lever_needs,
     NICO_TOUCH_NIGHT_LIGHTS | NICO_TOUCH_DARK_AHEAD |   // the Death Star's night side, the trench's dark (game_scene.h),
         NICO_TOUCH_SPACE_BACKDROP | NICO_TOUCH_SPACE_LOOK |   // space: its star field drawn anew, the films' look,
-        NICO_TOUCH_EXPLOSIONS,                                // its explosions drawn anew (live_before_build)
+        NICO_TOUCH_EXPLOSIONS |                               // its explosions drawn anew (live_before_build),
+        NICO_TOUCH_GLOW_LIGHT | NICO_TOUCH_GLOSSY_BLACK | NICO_TOUCH_SAND,   // the duels: the sabres' light, Vader, the sand
 };
 
 }   // namespace

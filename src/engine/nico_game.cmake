@@ -14,8 +14,10 @@
 # trench fades into ahead (its builder's depth_fade, read by the adapter); 9
 # space: the world in space and the star field (its builder's space, stars
 # and star_axes, read by the adapter), which the engine draws anew; 10 the
-# explosions drawn anew (particles of fire) while the player has them on
-set(NICO_GAME_API 10)
+# explosions drawn anew (particles of fire) while the player has them on; 11
+# the light of what glows (its builder's glows, read by the adapter), and
+# Vader's glossy black and Tatooine's sand (game_scene.h, traits)
+set(NICO_GAME_API 11)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 

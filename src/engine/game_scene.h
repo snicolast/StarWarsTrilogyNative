@@ -47,10 +47,17 @@ inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstanc
 // The explosions the builder draws anew (r3d_explosions.cpp, while the player
 // has Explosions on: live_game.cpp) are particles of fire the engine draws
 // (API 10): the part in the texture word, its age, its size or heat as the
-// game's own renderer reads them. What else only this game has is still its
-// own renderer's alone (the sand, Vader).
-inline uint32_t traits(uint32_t flags) {
-    return ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
+// game's own renderer reads them. Tatooine's desert (R3D_SAND) is the
+// engine's sand; Vader in his duel (R3D_VADER) its glossy black, his helmet
+// and mask (their texture page, as the game's own r3d.frag tells them) the
+// harder shine (API 11). The adapter reads the whole vertex for that.
+inline uint32_t traits(const R3DVertex& x) {
+    const uint32_t flags = x.flags;
+    using S = nico::Material::Surface;
+    const bool helmet = ((x.tex >> 16) & 0xFFFFu) == 0x0250u;
+    return ((flags & R3D_SAND) ? nico::Material::with(S::Sand) : 0u) |
+           ((flags & R3D_VADER) ? nico::Material::with(helmet ? S::GlossyBlackHard : S::GlossyBlack) : 0u) |
+           ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
            ((flags & R3D_LUMINOUS) ? uint32_t(nico::Material::CastsNoShadow) : 0u) |
            ((flags & R3D_DEATH_STAR) ? nico::Material::with(nico::Material::Surface::NightLights) : 0u) |
            ((flags & R3D_EXPLOSION) ? uint32_t(nico::Material::Particle | nico::Material::CastsNoShadow) |
