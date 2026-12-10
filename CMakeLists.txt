@@ -160,6 +160,24 @@ if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
     message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
 endif()
 message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
+# The Model 3 board and sound board the game runs on: the engine's kit
+# (NicoEngine's docs/MODEL3_BOARD.md), with this game's own part of each
+# (src/runtime/runtime.cpp, src/audio/cabinet_sound.cpp). The PC's sound
+# output is the kit's on Windows, src/platform's elsewhere (PLATFORM_SOURCES)
+if(NOT EXISTS ${NICO_ENGINE_DIR}/model3/board/board.cpp)
+    message(FATAL_ERROR "The NicoEngine in ${NICO_ENGINE_DIR} has no Model 3 board kit (model3/board): pin a newer one (tools/pin_engine.py)")
+endif()
+set(NICO_KIT_BOARD_SOURCES
+    ${NICO_ENGINE_DIR}/model3/board/board.cpp
+    ${NICO_ENGINE_DIR}/model3/board/eeprom.cpp
+    ${NICO_ENGINE_DIR}/model3/board/disk_writer.cpp
+    ${NICO_ENGINE_DIR}/model3/board/jtag.cpp
+    ${NICO_ENGINE_DIR}/model3/board/r3d_memory.cpp)
+set(NICO_KIT_SOUND_SOURCES
+    ${NICO_ENGINE_DIR}/model3/sound/audio_stream.cpp
+    ${NICO_ENGINE_DIR}/model3/sound/scsp.cpp
+    ${NICO_ENGINE_DIR}/model3/sound/sound_board.cpp)
+set(NICO_KIT_INCLUDE ${NICO_ENGINE_DIR}/model3/board ${NICO_ENGINE_DIR}/model3/sound)
 # BUTTON PROMPTS: a PlayStation pad's buttons (NicoEngine's res/pad/ps, drawn
 # for the ports from ElDuderino's CC0 icons), copied into the game's folder
 # beside the HD pack's Xbox ones (res/pad/ps/; COPYONLY: written only when they differ)
@@ -293,7 +311,7 @@ elseif(APPLE)
 else()
     set(PLATFORM_SOURCES
         src/runtime/mouse_confine.cpp
-        src/audio/audio_out.cpp
+        ${NICO_ENGINE_DIR}/model3/sound/audio_out.cpp
         ${DLSS_SOURCE}
         src/ui/menu_music.cpp
         src/ui/splash_video.cpp
@@ -326,9 +344,7 @@ add_executable(StarWarsTrilogy WIN32
     src/runtime/app_prep.cpp
     src/runtime/settings_bridge.cpp
     src/runtime/env_switches.cpp
-    src/runtime/eeprom.cpp
-    src/runtime/disk_writer.cpp
-    src/runtime/jtag.cpp
+    ${NICO_KIT_BOARD_SOURCES}
     src/runtime/drive_board.cpp
     third_party/z80/z80.c
     src/runtime/inputs.cpp
@@ -359,7 +375,6 @@ add_executable(StarWarsTrilogy WIN32
     src/ui/frontend_settings.cpp
     src/ui/frontend_keys.cpp
     src/ui/frontend_flight.cpp
-    src/video/r3d_state.cpp
     src/video/r3d_scene.cpp
     src/video/r3d_screen.cpp
     src/video/r3d_catalog.cpp
@@ -369,9 +384,8 @@ add_executable(StarWarsTrilogy WIN32
     src/video/r3d_renderer.cpp
     src/video/r3d_raytrace.cpp
     third_party/volk/volk.c
-    src/audio/audio_stream.cpp
-    src/audio/scsp.cpp
-    src/audio/sound_board.cpp
+    ${NICO_KIT_SOUND_SOURCES}
+    src/audio/cabinet_sound.cpp
     src/audio/dsb2.cpp
     src/audio/explosion_sound.cpp
     src/audio/engine_sound.cpp
@@ -388,6 +402,7 @@ endif()
 target_include_directories(StarWarsTrilogy PRIVATE
     ${SHADER_OUT}
     ${NICO_ENGINE_DIR}/frame   # settings.h, controls.h (key_bindings.h)
+    ${NICO_KIT_INCLUDE}
     src/runtime
     src/video
     ${GEN_DIR}
@@ -496,9 +511,9 @@ if(SWT_TESTS)
     enable_testing()
     add_executable(tilegen_test tests/tilegen_test.cpp tests/stubs.cpp src/video/tilegen.cpp)
     add_executable(options_test tests/options_test.cpp src/runtime/options.cpp src/runtime/settings_bridge.cpp)
-    add_executable(audio_stream_test tests/audio_stream_test.cpp src/audio/audio_stream.cpp)
+    add_executable(audio_stream_test tests/audio_stream_test.cpp ${NICO_ENGINE_DIR}/model3/sound/audio_stream.cpp)
     add_executable(rom_zip_test tests/rom_zip_test.cpp src/runtime/rom_zip.cpp ${MINIZ_DIR}/miniz.c)
-    add_executable(jtag_test tests/jtag_test.cpp src/runtime/jtag.cpp)
+    add_executable(jtag_test tests/jtag_test.cpp ${NICO_ENGINE_DIR}/model3/board/jtag.cpp)
     add_executable(r3d_state_test tests/r3d_state_test.cpp)
     add_executable(dogfight_test tests/dogfight_test.cpp src/dogfight/dogfight.cpp src/dogfight/dogfight_cockpit.cpp src/dogfight/dogfight_hud.cpp)
     set(MENU_MUSIC_TEST "")
@@ -507,9 +522,9 @@ if(SWT_TESTS)
         target_include_directories(menu_music_test PRIVATE third_party/minimp3)
         set(MENU_MUSIC_TEST menu_music_test)
     endif()
-    add_executable(achievements_csv_test tests/achievements_csv_test.cpp src/runtime/achievements_csv.cpp src/runtime/disk_writer.cpp)
+    add_executable(achievements_csv_test tests/achievements_csv_test.cpp src/runtime/achievements_csv.cpp ${NICO_ENGINE_DIR}/model3/board/disk_writer.cpp)
     target_include_directories(achievements_csv_test PRIVATE ${ICONS_DIR})
-    add_executable(disk_writer_test tests/disk_writer_test.cpp src/runtime/disk_writer.cpp)
+    add_executable(disk_writer_test tests/disk_writer_test.cpp ${NICO_ENGINE_DIR}/model3/board/disk_writer.cpp)
     add_executable(telemetry_test tests/telemetry_test.cpp src/runtime/telemetry.cpp)
     # GUN OUTPUTS: recoil and hits from the game's values, and the MAME network outputs' server (no ROM)
     add_executable(gun_outputs_test tests/gun_outputs_test.cpp src/runtime/game_outputs.cpp)
@@ -522,7 +537,7 @@ if(SWT_TESTS)
     endif()
     foreach(t tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test ${MENU_MUSIC_TEST}
             achievements_csv_test disk_writer_test dogfight_test telemetry_test gun_outputs_test flight_bindings_test)
-        target_include_directories(${t} PRIVATE src/video src/common src/runtime src/audio src/ui ${MINIZ_DIR})
+        target_include_directories(${t} PRIVATE src/video src/common src/runtime src/audio src/ui ${NICO_KIT_INCLUDE} ${MINIZ_DIR})
         if(MSVC)
             target_compile_options(${t} PRIVATE /W4 /utf-8)
             target_compile_definitions(${t} PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -30,7 +30,7 @@
 #include "rom_zip.h"
 #include "runtime.h"
 #include "stats.h"
-#include "../audio/sound_board.h"
+#include "../audio/cabinet_sound.h"
 #include "../ui/achievement_toast.h"
 #include "../ui/frontend.h"
 #include "../ui/menu_music.h"

@@ -1,25 +1,14 @@
-// Real3D memory as seen by the renderer.
+// Real3D memory as seen by the renderer: the engine's Model 3 kit's
+// (NicoEngine's model3/board/r3d_memory.h: the frames the board publishes,
+// their reader, texture RAM), and what this game adds to its frames.
 //
-// The game thread writes culling/polygon RAM through the emulated bus. When it
-// writes the command port (0x88000000, "flush") the current contents are
-// published as an immutable FrameState: unchanged 64 KB pages are shared with
-// the previous state, so publishing is cheap. The render thread grabs the
-// latest FrameState without blocking the game.
-//
-// See docs/real3d_spec.md for all formats. All device words are the
-// little-endian interpretation of the bytes the CPU wrote (spec 1.2).
+// See docs/real3d_spec.md for all formats.
 #pragma once
-#include <array>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-using R3DPage = std::array<uint8_t, 0x10000>;
+#include "r3d_memory.h"
 
 // A scene of the PC's own (DOGFIGHT, src/dogfight): the game stands still and
 // its last frame's memory is the set (textures, models, viewports); what is
@@ -110,114 +99,8 @@ struct R3DNativeScene {
     float exposure_average = 0;
 };
 
-struct R3DFrameState {
-    // Key = PPC address >> 16 (0x8C00.., 0x8E00.., 0x9800..)
-    std::unordered_map<uint32_t, std::shared_ptr<const R3DPage>> pages;
-    uint64_t frame = 0;
-    // Seconds (performance counter): `time` is when the frame belongs on the
-    // game's own timeline (the vblank it was made in, so frames are evenly
-    // spaced for the interpolation), `flushed` when the game finished it
-    double time = 0, flushed = 0;
-    uint64_t vblank = 0;   // the game's frame counter when it was finished
-    std::shared_ptr<const R3DNativeScene> native;   // drawn in place of the game's scene (null: the game's)
-};
-
-// The culling and polygon RAM of one FrameState as flat page tables, for the
-// scene builder: a word read is an array index instead of a hash lookup
-// (the builder reads tens of thousands of words a frame). Pages the state
-// does not have read as zeros, as before.
-class R3DStateReader {
-public:
-    void reset(const R3DFrameState& state) {
-        for (auto& p : cull_lo_) p = zero_page();
-        for (auto& p : cull_hi_) p = zero_page();
-        for (auto& p : poly_) p = zero_page();
-        for (const auto& [key, page] : state.pages) {
-            if (key >= 0x8C00 && key < 0x8C00 + kLoPages) cull_lo_[key - 0x8C00] = page->data();
-            else if (key >= 0x8E00 && key < 0x8E00 + kHiPages) cull_hi_[key - 0x8E00] = page->data();
-            else if (key >= 0x9800 && key < 0x9800 + kPolyPages) poly_[key - 0x9800] = page->data();
-        }
-    }
-    // Culling address space (word addresses): 0x000000-0x0FFFFF low, 0x800000-0x83FFFF high
-    static bool cull_valid(uint32_t addr) {
-        addr &= 0xFFFFFF;
-        return addr < 0x100000 || (addr >= 0x800000 && addr < 0x840000);
-    }
-    uint32_t cull(uint32_t addr) const {
-        addr &= 0xFFFFFF;
-        if (addr >= 0x800000 && addr < 0x840000) return word(cull_hi_, addr & 0x3FFFF);
-        if (addr < 0x100000) return word(cull_lo_, addr);
-        return 0;
-    }
-    float cullf(uint32_t addr) const {
-        uint32_t v = cull(addr);
-        float f;
-        memcpy(&f, &v, 4);
-        return f;
-    }
-    uint32_t poly(uint32_t addr) const { return word(poly_, addr & 0xFFFFF); }
-
-private:
-    // 0x8C000000 + 0x100000 words, 0x8E000000 + 0x40000 words, 0x98000000 + 0x100000 words
-    static constexpr uint32_t kLoPages = 64, kHiPages = 16, kPolyPages = 64;
-    static const uint8_t* zero_page() {
-        static const R3DPage zeros{};
-        return zeros.data();
-    }
-    // word = index in 32-bit words; a 64 KB page holds 0x4000 of them
-    static uint32_t word(const uint8_t* const* pages, uint32_t word) {
-        uint32_t v;
-        memcpy(&v, pages[word >> 14] + (word & 0x3FFF) * 4, 4);
-        return v;   // little-endian device word
-    }
-    const uint8_t* cull_lo_[kLoPages];
-    const uint8_t* cull_hi_[kHiPages];
-    const uint8_t* poly_[kPolyPages];
-};
-
-// 2048x2048 16-bit texture RAM (two 2048x1024 pages), filled from the
-// texture FIFO at each flush (spec 6.1 - 6.4).
-class R3DTextureRam {
-public:
-    R3DTextureRam() : texels_(2048 * 2048, 0) {}
-
-    // Parses the FIFO words collected since the last flush
-    void upload_fifo(const std::vector<uint32_t>& fifo);
-    // Texture port (0x90000000): texels read straight from VROM/polygon RAM
-    void upload_direct(uint32_t header, const uint16_t* src, size_t count) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        upload(header, src, count);
-    }
-
-    // Debugging: raw 16-bit texture RAM to a file
-    void dump(const char* path) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (FILE* f = fopen(path, "wb")) {
-            fwrite(texels_.data(), 2, texels_.size(), f);
-            fclose(f);
-        }
-    }
-    // Debug snapshots (F9 / --replay): whole texture RAM
-    void copy_all(std::vector<uint16_t>& out) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        out = texels_;
-    }
-    void load_all(const std::vector<uint16_t>& in) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (in.size() != texels_.size()) return;
-        texels_ = in;
-        dirty_y0_ = 0;
-        dirty_y1_ = 2048;
-    }
-    // Copies rows touched since the last call (returns false if nothing changed)
-    bool take_dirty(std::vector<uint16_t>& out, int& y0, int& y1);
-
-private:
-    void upload(uint32_t header, const uint16_t* src, size_t count);
-    void store_level(int x, int y, int w, int h, const uint16_t* src, size_t count, bool bit16, uint32_t header,
-                     size_t& used);
-
-    std::mutex mutex_;
-    std::vector<uint16_t> texels_;
-    int dirty_y0_ = 2048, dirty_y1_ = 0;
-};
+// The scene of the PC's own a frame carries in place of the game's (null:
+// the game's). The board's frames hold it in R3DFrameState::extra
+inline const R3DNativeScene* native_scene(const R3DFrameState& state) {
+    return static_cast<const R3DNativeScene*>(state.extra.get());
+}

@@ -248,7 +248,7 @@ private:
     float view_yaw_ = 0, view_pitch_ = 0;
     bool view_drawn_ = false;
     NativeImages* images_ = nullptr;
-    const R3DNativeScene* native_ = nullptr;   // the frame being built is the PC's own scene (R3DFrameState::native)
+    const R3DNativeScene* native_ = nullptr;   // the frame being built is the PC's own scene (native_scene: R3DFrameState::extra)
     uint32_t native_viewport_ = 0;             // the viewport node its objects were drawn in
     float native_view_was_[16] = {};           // its view in the frame before (where its explosions were)
     uint64_t native_view_frame_ = 0;

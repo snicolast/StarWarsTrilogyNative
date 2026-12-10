@@ -93,7 +93,7 @@ uint32_t R3DSceneBuilder::model_word(uint32_t addr) const {
 
 void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     rd_.reset(state);
-    native_ = state.native.get();
+    native_ = native_scene(state);
     out_ = &out;
     keys_.clear();
     instance_count_.clear();

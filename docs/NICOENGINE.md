@@ -39,7 +39,7 @@ EEPROM (kept apart from the game's own).
 | --- | --- | --- |
 | 1 | Identity | `game_scene.h` (`NAME`, `ID`, `REPO`, `EXE`), `nico_game.cmake` (`NICO_GAME_ID`, `NICO_GAME_BOARD`) |
 | 2 | Scene | `src/video/r3d_scene.*`: `R3DSceneBuilder` with `build`, `set_vrom`, `instances()`, and `R3DViewport::build_index`, `shares_world`, `stars` |
-| 3 | Frame state | `src/video/r3d_state.*`: `R3DFrameState`, and the game's snapshots |
+| 3 | Frame state | The engine's kit's `R3DFrameState` (`model3/board/r3d_memory.h`), which `src/video/r3d_state.h` includes with what the game adds (`R3DNativeScene` in `extra`, `native_scene`), and the game's snapshots |
 | 4 | Material traits | The builder's `R3D_*` vertex flags, which the engine's adapter turns into its materials; `game_scene.h`'s `traits`: what no shadow falls on (`R3D_NO_SHADOW`), what gives off light and casts none (`R3D_LUMINOUS`), and the Death Star's surface (`R3D_DEATH_STAR`: the engine's night side with its lights, `NICO_SURFACE_NIGHT_LIGHTS`, version 8). The world viewport's `depth_fade` (the trench) is the dark the engine fades the scenery into ahead; its `space`, the star field viewport's `stars` and the scene's `star_axes` are the engine's space (version 9). The explosions `r3d_explosions.cpp` draws (`R3D_EXPLOSION`) are the engine's particles of fire (`NICO_PARTICLE_FIRE`, version 10), swapped in by `live_before_build` while the player has Explosions on (`NicoHost::touches_on`). The scene's `glows` (the sabres, bolts and fireballs, `r3d_find_glows`) are the engine's light of what glows; `R3D_SAND` its sand and `R3D_VADER` its glossy black (version 11; `traits` reads the whole vertex: the helmet's page shines harder) |
 | 5 | Culled faces | Not kept by the builder: the engine's adapter finds them with a second build of the frame (`game_scene.h`, `KEEPS_BACKS`) |
 | 6 | Wide screen and HUD | The builder's `set_fov_widened`, `set_view_wide`, told before each frame (`live_before_build`); the HUD out to the sides while it looks like one, held for the phase (`hud_sides.h`: the game's bands, the right ends of the lower ones 24 rows lower, and the HUD's 3D the builder tags, the shield's ring lower; version 12) |
@@ -48,7 +48,7 @@ EEPROM (kept apart from the game's own).
 | 9 | Runtime hooks | `live_host.cpp`: 9 stand-ins, and `stats_frame` and `swt_playing` as the game's own |
 | 10 | Controls | The engine's lever module (`NICO_MODULE_LEVER`, its `modules/lever.h`), run by the engine: the table's `controls` gives where the lever is held (the game's own `set_player_aim`, which knows which way up the lever is in a duel), the trigger, the second trigger, the EVENT button and the cabinet's buttons to the game's `Inputs`; a pad's coin and START are the game's `press_coin` and `press_start`; the drive board's force (`g_ffb_shake`) goes to the pad that flies through the engine (`NicoHost::rumble`). `lever_needs` tells the module how much the game widened its view, that the lever's whole travel takes the sight over 1 / 1.2 of it (as `app_input.cpp`), the screen's shape and the buttons' names |
 | 11 | Settings | The table's `setting_count`, `setting`, `set`: Sound, Music and Sky (Original or Procedural). The lever's pages (Keyboard, Mouse, Pad) and a pad's vibration are the engine's |
-| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `src/runtime/ppc_rt.h` |
+| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, run on the engine's Model 3 board (`NICO_GAME_KIT board sound`: its `model3/board/ppc_rt.h`, with the game's `src/runtime/game_hooks.h`) |
 | 13 | Weather | None |
 
 From version 2 the engine's host calls the game's table; from version 6
@@ -106,11 +106,12 @@ not read, with the reason.
 The engine compiles these and calls them by name. Changing one breaks the
 game's module, not the game's own program.
 
-**Files it compiles:** `src/video/` `r3d_state.cpp`, `r3d_scene.cpp`,
+**Files it compiles:** `src/video/` `r3d_scene.cpp`,
 `r3d_screen.cpp`, `r3d_world.cpp`, `tilegen.cpp`, `sky_pack.cpp`,
 `image_io.cpp`, `r3d_explosions.cpp`; `src/audio/explosion_sound.cpp`,
 `src/runtime/env_switches.cpp`; and the files listed in `nico_game.cmake`
-(`NICO_GAME_LIVE_SOURCES`, the Z80 and the Musashi cores). A file moved or
+(`NICO_GAME_LIVE_SOURCES`, the Z80 and the Musashi cores), and the engine's
+own Model 3 board and sound board (`NICO_GAME_KIT`). A file moved or
 split there is fixed in `nico_game.cmake`, in the same pull request.
 
 **The scene builder** (`r3d_scene.h`): `R3DSceneBuilder::build`, `set_vrom`,
@@ -121,10 +122,11 @@ split there is fixed in `nico_game.cmake`, in the same pull request.
 `r3d_set_swt_stage`, `r3d_set_swt_explosions`. `instances()` and
 `build_index` are used by nothing in the game itself.
 
-**The emulator** (`runtime.h`, `inputs.h`, `ppc_rt.h`, `options.h`):
-`game_thread`, `load_rom`, `g_crom`, `g_banked`, `g_vrom`, `g_drive_rom`,
+**The game on the board** (`runtime.h`, `inputs.h`, `options.h`; the board
+is the engine's kit, with the game's part of it in `runtime.cpp`):
+`board_setup`, `game_thread`, `set_unseen`, `load_rom`, `g_crom`, `g_banked`, `g_vrom`, `g_drive_rom`,
 `g_data_dir`, `g_ram`, `RAM_SIZE`, `g_sound`, `g_audio`, `g_eeprom`,
-`g_hold`, `g_quit`, `g_parked`, `g_boot_skip`, `g_fast_idle`,
+`g_hold`, `g_quit`, `g_parked`, `g_boot_skip`,
 `g_skip_attract`, `g_realtime`, `g_qpf`, `g_start_time`, `g_sight_scale`,
 `g_wide_view`, `g_wide_applied`, `g_swt_duel`, `g_swt_top_state`,
 `g_ffb_shake`, `g_inputs` (`coin`, `start`, `trigger`, `offscreen`, `event`,
