@@ -19,8 +19,11 @@
 # Vader's glossy black and Tatooine's sand (game_scene.h, traits); 12 its HUD
 # out to the sides, the shield lower (hud_sides.h); 13 Hoth's open sky in the
 # place of its dome (game_scene.h, open_sky), the cracks filled, and the
-# night sky and the sun's shafts on from the start (live_game.cpp, extras)
-set(NICO_GAME_API 13)
+# night sky and the sun's shafts on from the start (live_game.cpp, extras);
+# 14 surface relief, and the calibration of src/video/look.h (the occlusion
+# by the size of its worlds, kept off its soldiers and walkers, the
+# saturation it starts with)
+set(NICO_GAME_API 14)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 
