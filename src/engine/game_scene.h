@@ -39,14 +39,16 @@ constexpr bool CAMERA_ROOT = false;
 inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
 
 // What the builder marks that not every game has: what no shadow falls on.
-// What only this game has is its own renderer's to draw (the Death Star's
-// surface, the sand, Vader): the engine's has no such thing yet.
 // What gives off light (laser bolts, blades, engines, fire) casts no sun
 // shadow, as the game's own renderer has it since its PR 147 (issue #112: the
-// shots drew dark lines on Hoth's snow)
+// shots drew dark lines on Hoth's snow).
+// The Death Star's surface (r3d_share_world) is a world seen from space: the
+// engine draws its night side with its lights (API 8, Remade surfaces). What
+// else only this game has is still its own renderer's alone (the sand, Vader).
 inline uint32_t traits(uint32_t flags) {
     return ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
-           ((flags & R3D_LUMINOUS) ? uint32_t(nico::Material::CastsNoShadow) : 0u);
+           ((flags & R3D_LUMINOUS) ? uint32_t(nico::Material::CastsNoShadow) : 0u) |
+           ((flags & R3D_DEATH_STAR) ? nico::Material::with(nico::Material::Surface::NightLights) : 0u);
 }
 
 // The builder as the adapter wants it: the frame as the arcade board drew it

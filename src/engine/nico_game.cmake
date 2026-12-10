@@ -9,8 +9,10 @@
 # (live_game.cpp, nico_game_entry) and the engine's host calls it; 6 gives
 # the frames through the table (live_game.cpp gives the engine's adapter's:
 # model3_tables.h), which lets the game be a module of its own; 7 the lever
-# module, which the engine runs and whose state it gives the game
-set(NICO_GAME_API 7)
+# module, which the engine runs and whose state it gives the game; 8 the
+# renderer's own rules for a surface (the Death Star's) and the dark the
+# trench fades into ahead (its builder's depth_fade, read by the adapter)
+set(NICO_GAME_API 8)
 set(NICO_GAME_ID swt)
 set(NICO_GAME_BOARD model3)
 
