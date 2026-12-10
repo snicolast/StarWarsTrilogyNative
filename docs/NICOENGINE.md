@@ -15,7 +15,7 @@ The engine asks every game for the same things, through its **game API**
 what this game gives, where it is, and what in the game must not be deleted
 or renamed although the game itself may not use it.
 
-**API version kept: 13** (`src/engine/nico_game.cmake`, `NICO_GAME_API`).
+**API version kept: 14** (`src/engine/nico_game.cmake`, `NICO_GAME_API`).
 
 ## The game's side: `src/engine/`
 
@@ -62,7 +62,10 @@ version 10 the explosions drawn anew while the player has them on; version
 version 12 its HUD out to the sides of a wider picture (`hud_sides.h`);
 version 13 Hoth's open sky, the cracks between the scenery's pieces filled
 (Fill gaps) and the night sky and the sun's shafts on from the start
-(`NicoGame::extras`). What the Model 3 adapter reads around each
+(`NicoGame::extras`); version 14 surface relief and the game's calibration
+of the engine's effects, `src/video/look.h` (the occlusion by the size of
+its worlds and kept off the soldiers and walkers drawn beside the world,
+the saturation a player starts with). What the Model 3 adapter reads around each
 frame (`live_before_build`, `live_builder`, `live_after_build`,
 `live_skies`, `live_objects`, `live_report`) is still C++, compiled with it
 into the module, until the API has a part for the board.
