@@ -37,9 +37,9 @@ to = "third_party/downloads/miniz-3.0.2.zip"
 # file, URL and SHA256 as third_party/deps.txt (tools/pin_engine.py writes both)
 [[fetch]]
 name = "NicoEngine"
-url = "https://github.com/snicolast/NicoEngine/archive/101f0c9c6b2590adfb4b31f1c20183e3b997fe97.zip"
-sha256 = "60d0035b87615f1f5e13194cb242e2ceccaabb160cfd79c4a331dfafde61887f"
-to = "third_party/downloads/NicoEngine-101f0c9c6b2590adfb4b31f1c20183e3b997fe97.zip"
+url = "https://github.com/snicolast/NicoEngine/archive/19af20f44d33fbfceca33fd5339f3068c15da0e5.zip"
+sha256 = "122f0171811dc31984409892b64b370d1e250695b699a7958a531fc120e0ca9c"
+to = "third_party/downloads/NicoEngine-19af20f44d33fbfceca33fd5339f3068c15da0e5.zip"
 
 # The game's art (the menus' pictures, the pads' button icons): Nico SWT's
 # folder of Nico HD Packs, copied into the game's folder when it is configured
