@@ -14,6 +14,7 @@
 #include "sky_pack.h"
 #include "r3d_screen.h"
 #include "game_packs.h"
+#include "hud_sides.h"
 
 #include "view_backs.h"
 
@@ -82,9 +83,11 @@ inline void setup_builder(R3DSceneBuilder& b) {
 
 // The side of a picture wider than the game's that a vertex goes out with,
 // in a viewport that takes the whole screen: -1 the left, 1 the right, 0 it
-// stays where it is. None does (the builder marks the HUD's 3D for it, and
-// nothing of this game's screen goes out yet)
-inline int side(const R3DVertex&) { return 0; }
+// stays where it is. The HUD's 3D the builder tags, while the HUD goes out
+// (hud_sides.h; as the frame before decided it), and how many rows lower
+// (the shield's ring, with the gauge: API 12)
+inline int side(const R3DVertex& x) { return hud_side(x); }
+inline float side_rows(const R3DVertex& x) { return hud_rows(x); }
 
 // The viewports drawn with the world's camera are part of the world; the
 // star field is infinitely far away, so it turns with the camera and stays
@@ -110,11 +113,14 @@ constexpr bool EXTRAS = true;
 // (no viewport's models are moved once their faces are culled)
 inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0; }
 
-// A picture wider than the game's: nothing is made wider, and nothing of the
-// screen goes out to its sides yet (the engine's model3/games/sr2/game_scene.h
-// has what these are)
+// A picture wider than the game's: nothing is made wider here (the game is
+// told before each frame, live_game.cpp). What of the screen goes out to its
+// sides: its HUD, while it looks like one (hud_sides.h), the right ends of
+// its lower bands 24 rows lower (API 12)
 inline void set_wide(R3DSceneBuilder&, float) {}
-inline void bands(const R3DScene&, const nico::Picture*, std::vector<nico::Band>& out) { out.clear(); }
+inline void bands(const R3DScene&, const nico::Picture* over, std::vector<nico::Band>& out, std::vector<float>& right_down) {
+    hud_bands(over, out, right_down);
+}
 
 // A frame the game draws that is better not shown, told by its sharp letters: none
 inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }

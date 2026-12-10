@@ -277,6 +277,9 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
     b.set_view_wide(std::max(1.0f, wide));
     r3d_set_swt_duel(g_swt_duel);
     r3d_set_swt_stage(g_swt_top_state);
+    // (and to what takes its HUD out to the sides: hud_sides.h)
+    HudSides& hud = hud_sides();
+    hud.game_stage = g_swt_top_state.load(), hud.game_duel = g_swt_duel.load(), hud.game_results = g_swt_phase_results.load();
     // The explosions drawn anew while the player has them on (the engine's
     // Explosions, API 10): the builder swaps the game's sprites for particles
     // the engine draws (game_scene.h, traits), as the game's own window does
