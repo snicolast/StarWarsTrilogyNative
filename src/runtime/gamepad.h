@@ -30,6 +30,7 @@
 
 #include "controls.h"   // NicoEngine's nico::Joystick (its frame/)
 #include "flight_bindings.h"
+#include "stick_shape.h"
 
 struct SDL_Gamepad;
 struct SDL_Joystick;
@@ -43,6 +44,11 @@ struct GamepadSettings {
     bool lever = false;    // the sticks are the flight lever itself (back to the centre when let go), as on the cabinet
     int invert = 0;        // the sticks' axes turned round: bit 0 x, bit 1 y
     int trigger_rumble = 100;   // the triggers' own motors (Xbox One / Series pads), % of the vibration's strength
+    // OPTIONS > CONTROLS (stick_shape.h): the sticks' dead zone (% of their
+    // travel), their response (stick::CURVE or LINEAR) and a flight stick's dead zone (%)
+    int dead = stick::DEAD_DEFAULT;
+    int response = stick::CURVE;
+    int joy_dead = stick::JOY_DEAD_DEFAULT;
 };
 
 // Something to shoot at, as a box in fractions of the original 4:3 screen
@@ -75,6 +81,13 @@ struct PadState {
     bool fly_lock = false;   // DOGFIGHT's target lock: X; a flight stick's second button
     bool has_throttle = false;
     bool joystick = false;   // a flight stick or other plain joystick, not a gamepad
+    // How far it is pushed now, as it gives it (no dead zone), 0..1: a pad's
+    // stick pushed the most, a joystick's axis (x or y) the most; the
+    // menu's LIVE bar under STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE
+    float raw_push = 0;
+    // The sticks move the sight (STICK AIM SIGHT, a gamepad): it skips the
+    // game's dead band in the lever's middle (app_input.cpp)
+    bool sight_aim = false;
 };
 
 class Gamepads {

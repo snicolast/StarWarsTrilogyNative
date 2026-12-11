@@ -208,7 +208,8 @@ static void apply_control_settings(const FrontendSettings& s) {
     g_pointer_sight = s.pointer_sight;
     g_duel_invert = s.duel_invert;
     g_sight_scale = s.sight_size / 100.0f;
-    g_pad_settings = {s.pad_speed, s.gyro, s.gyro_speed, s.vibration, s.aim_assist, s.pad_lever, s.pad_invert, s.trigger_rumble};
+    g_pad_settings = {s.pad_speed, s.gyro, s.gyro_speed, s.vibration, s.aim_assist, s.pad_lever, s.pad_invert, s.trigger_rumble,
+                      s.pad_dead, s.pad_response, s.joy_dead};
 }
 
 void open_pause(Frontend& frontend) {
@@ -1091,6 +1092,16 @@ int main(int argc, char** argv) {
             }
         }
         if (frontend.active()) frontend.flight_devices(g_pads.devices());   // (DOGFIGHT's rows: listening, the LIVE bars)
+        if (frontend.active()) {   // (STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE: the LIVE bar)
+            float pad = -1, joy = -1;
+            for (int i = 0; i < Gamepads::MAX; i++) {
+                const PadState& p = g_pads.pad(i);
+                if (!p.connected) continue;
+                float& v = p.joystick ? joy : pad;
+                v = std::max(v, p.raw_push);
+            }
+            frontend.stick_push(pad, joy);
+        }
         const bool keys_listening = frontend.listening_keys();
         {   // KEYS waiting for a key or button: a joystick's or the mouse's (the keyboard's come as keys)
             static keys::Listener listener;   // (asked every refresh: it keeps what is held)

@@ -52,6 +52,12 @@ struct FrontendSettings {
     int aim_assist = 1;     // gamepad aim assist: 0 off, 1 low, 2 medium, 3 high
     bool pad_lever = false; // the gamepad's sticks are the flight lever (back to the centre when let go)
     int pad_invert = 0;     // the sticks' axes turned round: 0 off, 1 x, 2 y, 3 both
+    // CONTROLS > GAMEPAD (runtime/stick_shape.h): the sticks' dead zone, % of their travel
+    // (0..30; 15 the feel before the option), their response (0 CURVE, 1 LINEAR);
+    // DEVICES: a flight stick's or a yoke's dead zone (0..20 %)
+    int pad_dead = 15;
+    int pad_response = 0;
+    int joy_dead = 4;
     int duel_invert = 0;    // the aim turned round in the lightsaber duels only (mouse, light gun, sticks): 0 off, 1 x, 2 y, 3 both
     bool splash = true;     // the logo video at launch (splash_screens = 0: straight to the menu)
     bool menu_music = true; // the game's Main Title in the menus

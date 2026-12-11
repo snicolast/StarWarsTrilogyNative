@@ -14,38 +14,45 @@
 namespace {
 
 constexpr float SCREEN_ASPECT = 496.0f / 384.0f;   // the sight moves as many pixels up as across
-constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f;
+constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f;   // the menus' and DOGFIGHT's (the aim's: STICK DEAD ZONE, stick_shape.h)
 constexpr float TRIGGER_DOWN = 0.35f;
 constexpr float RUMBLE_STRENGTH[4] = {0.0f, 0.45f, 0.75f, 1.0f};
-constexpr float FLIGHT_DEAD = 0.04f, FLIGHT_FULL = 0.95f;   // a flight stick's springs centre it well; full a bit before the stop
 
 // Flight sticks SDL knows (T.16000M, Warthog...) may also have a gamepad
 // mapping: those are flight sticks first
 bool flight_stick(uint32_t id) { return SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_FLIGHT_STICK; }
 
-// One axis of a flight stick, -1..1 with a small dead zone, straight (no curve:
-// the stick's position is the lever's)
-float flight_axis(SDL_Joystick* j, int axis) {
-    float v = float(SDL_GetJoystickAxis(j, axis)) / 32767.0f;
-    float m = std::fabs(v);
-    if (m < FLIGHT_DEAD) return 0.0f;
-    return std::copysign(std::min((m - FLIGHT_DEAD) / (FLIGHT_FULL - FLIGHT_DEAD), 1.0f), v);
-}
+// One axis of a flight stick, -1..1 with its dead zone (JOYSTICK DEAD ZONE for
+// the lever; DOGFIGHT's own 4%), straight (no curve: the stick's position is the lever's)
+float raw_axis(SDL_Joystick* j, int axis) { return std::max(-1.0f, float(SDL_GetJoystickAxis(j, axis)) / 32767.0f); }
+float flight_axis(SDL_Joystick* j, int axis, float dead = 0.04f) { return stick::joystick_axis(raw_axis(j, axis), dead); }
 
 // 1..10 around 5 = 1: each step about 19% faster (stick) or 32% (gyroscope)
 float speed_step(int v, float per_doubling) { return std::exp2(float(v - 5) / per_doubling); }
 
-// A stick with a round dead zone, its travel mapped to 0..1 on a curve that
-// is gentle near the centre (fine aim) and steep at the edge (fast moves).
-// Not too gentle: with a cube the first half of the stick barely moved the
-// sight, and together with the game's own sight trailing the lever it felt
-// like lag (half way now gives a third of the speed, was a fifth)
-void stick(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay, float& x, float& y, float& tilt) {
-    float sx = float(SDL_GetGamepadAxis(p, ax)) / 32767.0f, sy = float(SDL_GetGamepadAxis(p, ay)) / 32767.0f;
-    float m = std::sqrt(sx * sx + sy * sy);
-    if (m < STICK_DEAD) return;
-    float t = std::min((m - STICK_DEAD) / (STICK_FULL - STICK_DEAD), 1.0f);
-    float c = 0.3f * t + 0.7f * t * t;
+// A stick as it is, -1..1 each way, and its distance from the middle
+void stick_raw(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay, float& sx, float& sy, float& m) {
+    sx = std::max(-1.0f, float(SDL_GetGamepadAxis(p, ax)) / 32767.0f), sy = std::max(-1.0f, float(SDL_GetGamepadAxis(p, ay)) / 32767.0f);
+    m = std::sqrt(sx * sx + sy * sy);
+}
+
+// NicoEngine: these sticks, STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD
+// ZONE go to the engine's lever module (modules/lever.cpp's TO DO note) when
+// Star Wars Trilogy's controls move there, as The Lost World's did.
+//
+// A stick with a round dead zone, its travel mapped to 0..1 (stick_shape.h):
+// by default on a curve that is gentle near the centre (fine aim) and steep
+// at the edge (fast moves). Not too gentle: with a cube the first half of
+// the stick barely moved the sight, and together with the game's own sight
+// trailing the lever it felt like lag (half way now gives a third of the
+// speed, was a fifth). `lever`: STICK AIM LEVER's tilt, not a speed
+void pad_stick(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay, float& x, float& y, float& tilt,
+               float dead = STICK_DEAD, int response = stick::CURVE, bool lever = false) {
+    float sx, sy, m;
+    stick_raw(p, ax, ay, sx, sy, m);
+    float t = stick::travel(m, dead, lever ? stick::full_at(true, response) : stick::full_at(false, response));
+    if (t <= 0) return;
+    float c = stick::response(t, lever, response);
     x += sx / m * c;
     y += sy / m * c;
     tilt = std::max(tilt, t);
@@ -276,12 +283,17 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
         auto down = [&](SDL_GamepadButton b) { return now_down[b]; };
         auto pressed = [&](SDL_GamepadButton b) { return now_down[b] && !s.buttons[b]; };
         bool lt_pressed = lt && !s.left_trigger, rt_pressed = rt && !s.right_trigger;
-        float ax = 0, ay = 0, tilt = 0;
-        stick(p, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, ax, ay, tilt);
-        float lx = ax, ly = ay;   // the left stick alone, for the menus
+        float lx = 0, ly = 0, ltilt = 0;   // the left stick alone, for the menus and DOGFIGHT (their own dead zone)
+        pad_stick(p, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, lx, ly, ltilt);
+        {
+            float sx, sy, ml, mr;   // (how far they are pushed, for the menu's LIVE bar)
+            stick_raw(p, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, sx, sy, ml);
+            stick_raw(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, sx, sy, mr);
+            st.raw_push = focused ? std::min(std::max(ml, mr), 1.0f) : 0.0f;
+        }
         {
             float rx = 0, ry = 0, rtilt = 0;
-            stick(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, rx, ry, rtilt);
+            pad_stick(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, rx, ry, rtilt);
             bool live = focused && !menu;
             st.fly[0] = live ? lx : 0, st.fly[1] = live ? ly : 0, st.fly[2] = live ? rx : 0, st.fly[3] = live ? ry : 0;
             // The engines on the shoulder buttons (left slower, right faster), the cannons on the right trigger
@@ -296,7 +308,11 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
             st.fly_dpad[0] = live ? float(now_down[SDL_GAMEPAD_BUTTON_DPAD_RIGHT]) - float(now_down[SDL_GAMEPAD_BUTTON_DPAD_LEFT]) : 0;
             st.fly_dpad[1] = live ? float(now_down[SDL_GAMEPAD_BUTTON_DPAD_DOWN]) - float(now_down[SDL_GAMEPAD_BUTTON_DPAD_UP]) : 0;
         }
-        stick(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, ax, ay, tilt);
+        // The aim: both sticks, with STICK DEAD ZONE and STICK RESPONSE
+        const float dead = float(std::clamp(set.dead, 0, stick::DEAD_MOST)) / 100.0f;
+        float ax = 0, ay = 0, tilt = 0;
+        pad_stick(p, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, ax, ay, tilt, dead, set.response);
+        pad_stick(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, ax, ay, tilt, dead, set.response);
         const float inv_x = set.invert & 1 ? -1.0f : 1.0f, inv_y = set.invert & 2 ? -1.0f : 1.0f;   // not in the menus
         ax *= inv_x, ay *= inv_y;
         bool any = lt || rt || tilt > 0 || std::fabs(gdx) + std::fabs(gdy) > 0.002f;
@@ -348,26 +364,27 @@ void Gamepads::poll(const GamepadSettings& set, bool focused, bool menu) {
             // By default the sticks move the sight as in Lost World and the lever
             // follows it (the sight stays where it is left)
             static const bool absolute_env = swt_env_on("SWT_PAD_ABSOLUTE");
+            st.sight_aim = !set.lever && !absolute_env;
             if (set.lever || absolute_env) {
-                float lvx = 0, lvy = 0;
-                for (auto [axx, axy] : {std::pair{SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY},
-                                        std::pair{SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY}}) {
-                    float sx = float(SDL_GetGamepadAxis(p, axx)) / 32767.0f, sy = float(SDL_GetGamepadAxis(p, axy)) / 32767.0f;
-                    float m = std::sqrt(sx * sx + sy * sy);
-                    if (m < STICK_DEAD) continue;
-                    float amount = std::min((m - STICK_DEAD) / (0.95f - STICK_DEAD), 1.0f);   // full a little before the edge
-                    amount *= 0.2f + 0.8f * amount;   // gentle near the centre, still the whole travel at the edge
-                    lvx += sx / m * amount * inv_x, lvy += sy / m * amount * inv_y;
-                }
-                // A real lever takes a moment to swing over: the position follows
-                // the stick at most LEVER_SPEED per second (centre to side in 1/6 s
-                // at STICK SPEED 5; each step about 19% faster or slower). The
-                // game's sight already trails the lever, so more than this felt late
-                const float LEVER_SPEED = 3.0f * speed_step(set.stick_speed, 4.0f);
+                // Gentle near the centre, still the whole travel at the edge
+                // (CURVE); LINEAR: straight, the whole lever at 85%, as MAME's
+                float lvx = 0, lvy = 0, ltilt2 = 0;
+                pad_stick(p, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, lvx, lvy, ltilt2, dead, set.response, true);
+                pad_stick(p, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, lvx, lvy, ltilt2, dead, set.response, true);
+                lvx *= inv_x, lvy *= inv_y;
                 float tx = std::clamp(0.5f + 0.5f * lvx, 0.0f, 1.0f), ty = std::clamp(0.5f + 0.5f * lvy, 0.0f, 1.0f);
-                float step = LEVER_SPEED * dt;
-                st.aim_x += std::clamp(tx - st.aim_x, -step, step);
-                st.aim_y += std::clamp(ty - st.aim_y, -step, step);
+                if (set.response == stick::LINEAR) {   // (as MAME: where the stick is, at once)
+                    st.aim_x = tx, st.aim_y = ty;
+                } else {
+                    // A real lever takes a moment to swing over: the position follows
+                    // the stick at most LEVER_SPEED per second (centre to side in 1/6 s
+                    // at STICK SPEED 5; each step about 19% faster or slower). The
+                    // game's sight already trails the lever, so more than this felt late
+                    const float LEVER_SPEED = 3.0f * speed_step(set.stick_speed, 4.0f);
+                    float step = LEVER_SPEED * dt;
+                    st.aim_x += std::clamp(tx - st.aim_x, -step, step);
+                    st.aim_y += std::clamp(ty - st.aim_y, -step, step);
+                }
                 if (moved) st.aimed = true;
             } else if (dx != 0 || dy != 0) {
                 st.aim_x = std::clamp(st.aim_x + dx, 0.0f, 1.0f);
@@ -461,11 +478,14 @@ void Gamepads::poll_joystick(Slot& s, PadState& st, const GamepadSettings& set, 
     int nb = std::min(SDL_GetNumJoystickButtons(j), 32);
     for (int b = 0; b < nb; b++) now_down[b] = SDL_GetJoystickButton(j, b);
     auto pressed = [&](int b) { return now_down[b] && !s.buttons[b]; };
-    float x = flight_axis(j, 0), y = flight_axis(j, 1);
+    // The lever: JOYSTICK DEAD ZONE; DOGFIGHT keeps its own
+    const float dead = float(std::clamp(set.joy_dead, 0, stick::JOY_DEAD_MOST)) / 100.0f;
+    float x = flight_axis(j, 0, dead), y = flight_axis(j, 1, dead);
+    st.raw_push = focused ? std::max(std::fabs(raw_axis(j, 0)), std::fabs(raw_axis(j, 1))) : 0.0f;
     {   // DOGFIGHT: the throttle lever (third axis, pushed forward = -1) and the twist (fourth), where there are any
         int axes = SDL_GetNumJoystickAxes(j);
         bool live = focused && !menu;
-        st.fly[0] = live ? x : 0, st.fly[1] = live ? y : 0;
+        st.fly[0] = live ? flight_axis(j, 0) : 0, st.fly[1] = live ? flight_axis(j, 1) : 0;
         st.fly[2] = live && axes > 3 ? flight_axis(j, 3) : 0;
         st.has_throttle = axes > 2;
         if (axes > 2) st.fly_throttle = 0.5f - 0.5f * float(SDL_GetJoystickAxis(j, 2)) / 32767.0f;
