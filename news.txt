@@ -11,6 +11,11 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[38] 2026-12-12
+- New gamepad options (OPTIONS > CONTROLS > GAMEPAD): STICK DEAD ZONE, 0 to 30 % (15 by default), and STICK RESPONSE: CURVE as before, or LINEAR, where the sight follows the stick in a straight line as in MAME. A LIVE bar shows the stick and where the sight starts to move
+- FLIGHT STICK DEAD ZONE (OPTIONS > CONTROLS > DEVICES) for flight sticks, HOTAS and cabinet yokes, 4 % by default
+- The sight moved with a gamepad no longer sticks for a moment as it crosses the middle
+
 [37] 2026-12-10
 - The arcade board and its sound board now come from NicoEngine, shared with the other Model 3 games, instead of a copy of their own (no change in play)
 
