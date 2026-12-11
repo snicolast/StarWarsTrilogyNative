@@ -1,4 +1,4 @@
-// OPTIONS > CONTROLS' STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE
+// OPTIONS > CONTROLS' STICK DEAD ZONE, STICK RESPONSE and FLIGHT STICK DEAD ZONE
 // (src/runtime/stick_shape.h): their defaults give what the sticks gave
 // before them, LINEAR with STICK AIM LEVER is MAME's (straight, the whole
 // lever at 85%), and a pad's sight skips the game's dead band in the lever's
