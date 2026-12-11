@@ -36,6 +36,10 @@ void stick_raw(SDL_Gamepad* p, SDL_GamepadAxis ax, SDL_GamepadAxis ay, float& sx
     m = std::sqrt(sx * sx + sy * sy);
 }
 
+// NicoEngine: these sticks, STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD
+// ZONE go to the engine's lever module (modules/lever.cpp's TO DO note) when
+// Star Wars Trilogy's controls move there, as The Lost World's did.
+//
 // A stick with a round dead zone, its travel mapped to 0..1 (stick_shape.h):
 // by default on a curve that is gentle near the centre (fine aim) and steep
 // at the edge (fast moves). Not too gentle: with a cube the first half of

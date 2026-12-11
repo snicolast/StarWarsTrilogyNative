@@ -16,7 +16,8 @@
 // NicoEngine: Star Wars Trilogy's controls are still its own (gamepad.cpp,
 // app_input.cpp). When they move to the engine's lever module
 // (modules/lever.cpp, as The Lost World's went to its light_guns), these
-// settings and this file go with them: the engine's lever.cpp has a note
+// settings and this file go with them (the engine's modules/lever.cpp has a
+// TO DO note that lists them; its input/stick.h is the light guns' dead zone).
 #pragma once
 #include <algorithm>
 #include <cmath>
