@@ -98,6 +98,10 @@ public:
     // panel shows what they give
     flight::Bindings flight;
     void flight_devices(const std::vector<flight::Device>& all);
+    // How far a pad's stick and a joystick are pushed now, 0..1 as they give
+    // it (PadState::raw_push; -1: none plugged in), every refresh: the LIVE
+    // bar under STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE
+    void stick_push(float pad, float joystick);
     bool listening_flight() const { return screen_ == Screen::Options && fly_listen_ >= 0; }
     // DOGFIGHT's menu's CONTROLS: the settings over it, at its first row of
     // DOGFIGHT's own; back (Esc) returns to it (Action::Resume)
@@ -120,12 +124,14 @@ private:
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
         OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
         OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS, OPT_PROMPTS, OPT_GUN_BORDER,
+        OPT_PAD_DEAD, OPT_PAD_RESPONSE, OPT_JOY_DEAD,   // STICK DEAD ZONE, STICK RESPONSE, JOYSTICK DEAD ZONE (their LIVE bar)
         // DOGFIGHT's own axes and buttons (frontend_flight.cpp), in flight_bindings.h's order: axes, then buttons
         OPT_FLY_PITCH, OPT_FLY_ROLL, OPT_FLY_YAW, OPT_FLY_THROTTLE, OPT_FLY_FIRE, OPT_FLY_LOCK, OPT_FLY_VIEW, OPT_FLY_BRAKE,
         OPT_FLY_SETUP, OPT_FLY_RESET,
     };
     static bool fly_row(Id id) { return id >= OPT_FLY_PITCH && id <= OPT_FLY_RESET; }
     static bool fly_axis_row(Id id) { return id >= OPT_FLY_PITCH && id <= OPT_FLY_THROTTLE; }
+    static bool stick_row(Id id) { return id >= OPT_PAD_DEAD && id <= OPT_JOY_DEAD; }
     struct Item {
         Id id;
         std::wstring label, value, hint;
@@ -264,6 +270,10 @@ private:
     void flight_heard(int code);   // (a joystick's button or a mouse button, while a button's row listens)
     void flight_next();   // the setup's next control, or done
     void draw_flight_live(int x0, int x1, int y, int bottom);
+    // The LIVE bar of a stick's row: how far it is pushed, where its dead zone
+    // ends and where it gives everything, and what the aim gets (stick_shape.h)
+    void draw_stick_live(Id id, int x0, int x1, int y, int bottom);
+    float pad_push_ = -1, joy_push_ = -1, push_drawn_ = -2;
     void draw_flight_listen();
     std::vector<flight::Device> fly_devices_;
     flight::AxisListener fly_axis_listener_;

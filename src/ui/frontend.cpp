@@ -14,6 +14,7 @@
 #include <wincodec.h>
 
 #include "../runtime/env_switches.h"
+#include "../runtime/stick_shape.h"
 #include "frontend_style.h"
 #ifndef _WIN32
 #include "../video/image_io.h"
@@ -186,9 +187,10 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_EXPLOSIONS, GRAPHICS_TAB, L"EFFECTS"},
     {OPT_VOLUME, AUDIO_TAB, L"VOLUME"}, {OPT_MUSIC, AUDIO_TAB}, {OPT_MENU_MUSIC, AUDIO_TAB},
     {OPT_SPEAKERS, AUDIO_TAB, L"SOUND"}, {OPT_REAR, AUDIO_TAB}, {OPT_SAMPLES, AUDIO_TAB},
-    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"},
+    {OPT_CONNECTED, CONTROLS_TAB, L"DEVICES"}, {OPT_JOY_DEAD, CONTROLS_TAB},
     {OPT_SIGHT, CONTROLS_TAB, L"SIGHT"},
-    {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB}, {OPT_PROMPTS, CONTROLS_TAB},
+    {OPT_PAD_AIM, CONTROLS_TAB, L"GAMEPAD"}, {OPT_PAD_SPEED, CONTROLS_TAB}, {OPT_PAD_DEAD, CONTROLS_TAB},
+    {OPT_PAD_RESPONSE, CONTROLS_TAB}, {OPT_PAD_INVERT, CONTROLS_TAB}, {OPT_ASSIST, CONTROLS_TAB}, {OPT_PROMPTS, CONTROLS_TAB},
     {OPT_GYRO, CONTROLS_TAB, L"GYRO"}, {OPT_GYRO_SPEED, CONTROLS_TAB},
     {OPT_VIBRATION, CONTROLS_TAB, L"RUMBLE"}, {OPT_TRIGGERS, CONTROLS_TAB},
     {OPT_DUEL_INVERT, CONTROLS_TAB, L"DUELS"},
@@ -432,8 +434,18 @@ std::vector<Frontend::Item> Frontend::items() const {
                  settings.pad_lever ? L"The stick is the flight lever, as on the cabinet: the sight goes back to the centre when you let go"
                                     : L"The sticks move the sight, which stays where you leave it"},
                 {OPT_PAD_SPEED, L"STICK SPEED", std::to_wstring(settings.pad_speed),
-                 settings.pad_lever ? L"How fast the lever swings over when you move the stick"
-                                    : L"How fast the gamepad's sticks move the sight"},
+                 !settings.pad_lever ? L"How fast the gamepad's sticks move the sight"
+                 : settings.pad_response == 1 ? L"How fast the lever swings over when you move the stick.  With STICK RESPONSE LINEAR "
+                                                L"the lever is where the stick is, at once"
+                                              : L"How fast the lever swings over when you move the stick"},
+                {OPT_PAD_DEAD, L"STICK DEAD ZONE", std::to_wstring(settings.pad_dead) + L"%",
+                 L"How far a stick moves before the sight does.  Lower: it answers sooner.  Raise it if the sight creeps "
+                 L"by itself (a worn stick).  Default 15%"},
+                {OPT_PAD_RESPONSE, L"STICK RESPONSE", settings.pad_response == 1 ? L"LINEAR" : L"CURVE",
+                 settings.pad_response == 1
+                     ? (settings.pad_lever ? L"As far as the stick is pushed, at once: the stick is the lever, as in MAME (the whole lever at 85%)"
+                                           : L"As far as the stick is pushed: half way, half the speed")
+                     : L"Gentle near the middle for fine aim, quick at the edge"},
                 {OPT_PAD_INVERT, L"INVERT STICK", INVERT_TEXT[settings.pad_invert],
                  L"Turn the sticks' horizontal and / or vertical axis round"},
                 {OPT_DUEL_INVERT, L"INVERT IN DUELS", INVERT_TEXT[settings.duel_invert],
@@ -463,6 +475,9 @@ std::vector<Frontend::Item> Frontend::items() const {
                  L"Enable telemetry for use with motion simulators and haptics"},
                 {OPT_TELEMETRY_FORMAT, L"TELEMETRY FORMAT", L"OGS-TS",
                  L"Open Game Standards Telemetry (your craft's motion, shield, score and hits) for rigs and haptics that read it, by UDP multicast on port 40123"},
+                {OPT_JOY_DEAD, L"JOYSTICK DEAD ZONE", std::to_wstring(settings.joy_dead) + L"%",
+                 L"How far a flight stick or a cabinet's yoke moves before the lever does.  Raise it if the sight creeps by "
+                 L"itself (a worn yoke).  Default 4%"},
                 {OPT_CONNECTED, L"CONNECTED", connected,
                  gamepads.empty() ? L"No gamepad found.  Plug one in: it shows here as soon as the game sees it"
                                   : L"Found: " + gamepads,
@@ -684,6 +699,15 @@ void Frontend::activate(const Item& it, int dir) {
     case OPT_POINTER: settings.pointer_sight = !settings.pointer_sight; push(Action::SettingsChanged); break;
     case OPT_PAD_AIM: settings.pad_lever = !settings.pad_lever; push(Action::SettingsChanged); break;
     case OPT_PAD_INVERT: settings.pad_invert = (settings.pad_invert + dir + 4) % 4; push(Action::SettingsChanged); break;
+    case OPT_PAD_DEAD:   // 0..30 % in steps of 1; a click past the top starts again from 0
+        settings.pad_dead = dir > 0 && settings.pad_dead >= 30 && wrap_ ? 0 : std::clamp(settings.pad_dead + dir, 0, 30);
+        push(Action::SettingsChanged);
+        break;
+    case OPT_PAD_RESPONSE: settings.pad_response = 1 - settings.pad_response; push(Action::SettingsChanged); break;
+    case OPT_JOY_DEAD:   // 0..20 %
+        settings.joy_dead = dir > 0 && settings.joy_dead >= 20 && wrap_ ? 0 : std::clamp(settings.joy_dead + dir, 0, 20);
+        push(Action::SettingsChanged);
+        break;
     case OPT_DUEL_INVERT: settings.duel_invert = (settings.duel_invert + dir + 4) % 4; push(Action::SettingsChanged); break;
     case OPT_PAD_SPEED:
         settings.pad_speed = dir > 0 && settings.pad_speed == 10 && wrap_ ? 1 : std::clamp(settings.pad_speed + dir, 1, 10);
@@ -1506,6 +1530,7 @@ void Frontend::draw_options_page(const std::vector<Item>& list, bool over_game) 
             py += U(34);
         }
         if (fly_row(it.id)) draw_flight_live(x, px1 - pad, py, bottom);   // (what DOGFIGHT's axes give now)
+        if (stick_row(it.id)) draw_stick_live(it.id, x, px1 - pad, py, bottom);   // (how far the stick is pushed now)
     }
 
     // The key help along the bottom
@@ -1619,6 +1644,59 @@ int Frontend::resolution_index() const {
     return best;
 }
 
+// ---- STICK DEAD ZONE, STICK RESPONSE, JOYSTICK DEAD ZONE: their LIVE bar ----
+
+void Frontend::stick_push(float pad, float joystick) {
+    pad_push_ = pad, joy_push_ = joystick;
+    if (screen_ != Screen::Options || tab_ != CONTROLS_TAB) return;
+    const std::vector<Item> list = items();
+    if (selected_ <= 0 || selected_ >= int(list.size()) || !stick_row(list[size_t(selected_)].id)) return;
+    const float now = list[size_t(selected_)].id == OPT_JOY_DEAD ? joystick : pad;
+    if (std::fabs(now - push_drawn_) > 0.005f) dirty_ = true;   // (drawn again when it moves)
+}
+
+// Under the row's description: STICK, how far it is pushed (thin marks where
+// the dead zone ends and where it gives everything), and what the aim gets of
+// it now: the sight's SPEED or the LEVER's tilt
+void Frontend::draw_stick_live(Id id, int x0, int x1, int y, int bottom) {
+    auto U = [&](float v) { return int(v * u_ + 0.5f); };
+    constexpr uint32_t BAR = 0x1A2234;
+    const bool joy = id == OPT_JOY_DEAD;
+    const float push = joy ? joy_push_ : pad_push_;
+    push_drawn_ = push;
+    y = std::max(y + U(24), bottom - U(200));
+    if (y + U(2 * 56 + 44) > bottom) return;   // (no room under a long description)
+    const int lw = text(ROW_MEDIUM, U(20), L"LIVE", x0, y, 0, {GROUP_BLUE, GROUP_BLUE});
+    fill(x0 + lw + U(14), y + U(14), x1, y + U(14) + std::max(1, U(1)), PAGE_LINE, 1);
+    y += U(44);
+    if (push < 0) {
+        text(ROW, U(22), joy ? L"NO JOYSTICK PLUGGED IN" : L"NO GAMEPAD PLUGGED IN", x0, y, 0, {PAGE_FAINT, PAGE_FAINT});
+        return;
+    }
+    const bool lever = joy || settings.pad_lever;
+    const float dead = float(joy ? settings.joy_dead : settings.pad_dead) / 100.0f;
+    const float full = joy ? 0.95f : stick::full_at(lever, settings.pad_response);
+    const float t = stick::travel(push, dead, full);
+    const float gives = joy ? t : stick::response(t, lever, settings.pad_response);
+    const int bx0 = x0 + U(150), bx1 = x1;
+    auto bar = [&](const wchar_t* label, float v, bool marks) {
+        const int cy = y + U(16);
+        text(ROW, U(24), label, x0, y, 0, {0xFFFFFF, 0xFFFFFF});
+        fill(bx0, cy - U(9), bx1, cy + U(9), BAR, 1);
+        frame(bx0, cy - U(9), bx1, cy + U(9), std::max(1, U(1)), PAGE_LINE, 1);
+        const int end = bx0 + U(2) + int(std::clamp(v, 0.0f, 1.0f) * float(bx1 - bx0 - U(4)));
+        fill(bx0 + U(2), cy - U(7), end, cy + U(7), t > 0 ? SABER : PAGE_DIM, 1);
+        if (marks)
+            for (float at : {dead, full}) {
+                const int mx = bx0 + int(at * float(bx1 - bx0));
+                fill(mx - std::max(1, U(1)), cy - U(13), mx + std::max(1, U(1)), cy + U(13), PAGE_TEXT, 1);
+            }
+        y += U(56);
+    };
+    bar(L"STICK", push, true);
+    bar(lever ? L"LEVER" : L"SPEED", gives, false);
+}
+
 void Frontend::first_value(Id id) {
     FrontendSettings& s = settings;
     switch (id) {
@@ -1654,6 +1732,9 @@ void Frontend::first_value(Id id) {
     case OPT_SIGHT: s.sight_size = 50; break;
     case OPT_PAD_AIM: s.pad_lever = false; break;
     case OPT_PAD_INVERT: s.pad_invert = 0; break;
+    case OPT_PAD_DEAD: s.pad_dead = 0; break;
+    case OPT_PAD_RESPONSE: s.pad_response = 0; break;
+    case OPT_JOY_DEAD: s.joy_dead = 0; break;
     case OPT_DUEL_INVERT: s.duel_invert = 0; break;
     case OPT_SCALE: s.render_scale = 50; break;
     case OPT_ASPECT: s.aspect = 0; break;

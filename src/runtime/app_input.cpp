@@ -422,6 +422,8 @@ void collect_scene_targets(const R3DSceneBuilder& builder, R3DScene& scene) {
     g_scene_targets = std::move(t);
 }
 
+static void past_dead_band(float& x, float& y, bool to_lever);
+
 static std::vector<AimTarget> aim_targets() {
     // The pad moves the lever (aim 0..1), and the lever moves the game's
     // sight over about 80% of the screen: each enemy is placed where the
@@ -435,6 +437,8 @@ static std::vector<AimTarget> aim_targets() {
     // The lever's x spans the wider view in widescreen (rt_aim_yaw)
     const float kx = K / (g_narrow_aim ? 1.0f : std::clamp(g_wide_applied.load(), 1.0f, 3.0f));
     PlayerAim a = player_aim(0);
+    // (a pad's sight past the game's dead band: the targets where its own sight has to go)
+    if (g_p1_pad >= 0 && g_pads.pad(g_p1_pad).sight_aim) past_dead_band(a.x, a.y, false);
     float ax = a.x * SCREEN_W, ay = a.y * SCREEN_H;
     float sx = t.sight ? t.sight_x : ax, sy = t.sight ? t.sight_y : ay;
     std::vector<AimTarget> out;
@@ -721,6 +725,25 @@ static void dogfight_focus_log(HWND hwnd, bool focused) {
 #endif
 }
 
+// STICK AIM SIGHT: the game's table gives no step for the 10 lever values in
+// its middle (lever_steps), so a pad's sight moving slowly across the middle
+// stopped there a moment (a quarter of a second at a fine aim's speed). The
+// pad's sight is set as the lever past that band (stick_shape.h), and the
+// lever (the mouse aimed last) taken back as the pad's sight (`to_lever`
+// false). Not in the duels, where the game turns the lever round
+// (SWT_PAD_DEAD_BAND: the band kept, as before)
+static void past_dead_band(float& x, float& y, bool to_lever) {
+    static const bool keep = swt_env_on("SWT_PAD_DEAD_BAND");
+    if (keep || g_swt_duel) return;
+    float* v[2] = {&x, &y};
+    for (int a = 0; a < 2; a++) {
+        float steps[256];
+        int first = 0, last = 0;
+        if (!lever_steps(a, steps) || !stick::dead_band(steps, first, last)) continue;
+        *v[a] = to_lever ? stick::lever_past_band(*v[a], first, last) : stick::sight_past_band(*v[a], first, last);
+    }
+}
+
 bool poll_gamepads(HWND hwnd) {
     bool focused = GetForegroundWindow() == hwnd;
     if (g_dogfight == 2) dogfight_focus_log(hwnd, focused);
@@ -740,9 +763,13 @@ bool poll_gamepads(HWND hwnd) {
         if (!pad.connected) continue;
         PlayerInputs& pl = g_inputs.p[0];
         if (pad.aimed) g_p1_pad = i;
-        if (g_p1_pad == i) set_player_aim(0, pad.aim_x, pad.aim_y);
-        else {   // the mouse aims: the pad's sight waits where the mouse is
+        if (g_p1_pad == i) {
+            float x = pad.aim_x, y = pad.aim_y;
+            if (pad.sight_aim) past_dead_band(x, y, true);
+            set_player_aim(0, x, y);
+        } else {   // the mouse aims: the pad's sight waits where the mouse is
             PlayerAim a = player_aim(0);
+            if (pad.sight_aim) past_dead_band(a.x, a.y, false);
             g_pads.set_aim(i, a.x, a.y);
         }
         bool fire = pad.fire, reload = pad.reload;

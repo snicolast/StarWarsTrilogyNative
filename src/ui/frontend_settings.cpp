@@ -82,6 +82,9 @@ void FrontendSettings::load(const char* path, const char* section) {
         else if (k == "menu_music") menu_music = on;
         else if (k == "pointer_aim") pointer_sight = v != "lever";
         else if (k == "pad_aim") pad_lever = v == "lever";
+        else if (k == "pad_dead_zone") pad_dead = std::clamp(atoi(value), 0, 30);
+        else if (k == "pad_response") pad_response = v == "linear" ? 1 : 0;
+        else if (k == "joystick_dead_zone") joy_dead = std::clamp(atoi(value), 0, 20);
         else if (k == "pad_invert") pad_invert = v == "x" ? 1 : v == "y" ? 2 : v == "both" ? 3 : 0;
         else if (k == "duel_invert") duel_invert = v == "x" ? 1 : v == "y" ? 2 : v == "both" ? 3 : 0;
         else if (k == "sight_size") sight_size = std::clamp(atoi(value) / 10 * 10, 50, 100);
@@ -128,6 +131,9 @@ std::string FrontendSettings::text(bool section) const {
     snprintf(buf, sizeof(buf), "duel_invert = %s\naspect = %s\nexplosions = %s\ntrigger_rumble = %d\nrender_scale = %d\nbutton_prompts = %s\n",
              INVERT[duel_invert], ASPECT_WORDS[std::clamp(aspect, 0, ASPECT_COUNT - 1)], explosions ? "enhanced" : "arcade",
              trigger_rumble, render_scale, PROMPTS[std::clamp(button_prompts, 0, 2)]);
+    out += buf;
+    snprintf(buf, sizeof(buf), "pad_dead_zone = %d\npad_response = %s\njoystick_dead_zone = %d\n", std::clamp(pad_dead, 0, 30),
+             pad_response == 1 ? "linear" : "curve", std::clamp(joy_dead, 0, 20));
     out += buf;
     if (!section) {
         out += telemetry ? "telemetry = 1\n" : "telemetry = 0\n";

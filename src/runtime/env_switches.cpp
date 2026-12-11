@@ -96,6 +96,7 @@ const EnvSwitch kSwitches[] = {
     {"SWT_AIM_RADIUS", nullptr, "F: how close to a target the mouse aim snaps (world units; default 5)"},
     {"SWT_SPACE_AIM_ONLY", nullptr, "the mouse aim snaps to targets only in space"},
     {"SWT_PAD_ABSOLUTE", nullptr, "the sticks place the lever directly"},
+    {"SWT_PAD_DEAD_BAND", nullptr, "a pad moving the sight stops in the game's dead band in the lever's middle, as before"},
     {"SWT_NO_FFB_RUMBLE", nullptr, "no lever force feedback on the gamepad"},
     {"SWT_DUEL_ORIGINAL", nullptr, "the lightsaber duels as any other phase: no lever turned round, no duel tweaks"},
 };
