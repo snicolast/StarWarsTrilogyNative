@@ -100,7 +100,7 @@ public:
     void flight_devices(const std::vector<flight::Device>& all);
     // How far a pad's stick and a joystick are pushed now, 0..1 as they give
     // it (PadState::raw_push; -1: none plugged in), every refresh: the LIVE
-    // bar under STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE
+    // bar under STICK DEAD ZONE, STICK RESPONSE and FLIGHT STICK DEAD ZONE
     void stick_push(float pad, float joystick);
     bool listening_flight() const { return screen_ == Screen::Options && fly_listen_ >= 0; }
     // DOGFIGHT's menu's CONTROLS: the settings over it, at its first row of
@@ -124,7 +124,7 @@ private:
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
         OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
         OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS, OPT_PROMPTS, OPT_GUN_BORDER,
-        OPT_PAD_DEAD, OPT_PAD_RESPONSE, OPT_JOY_DEAD,   // STICK DEAD ZONE, STICK RESPONSE, JOYSTICK DEAD ZONE (their LIVE bar)
+        OPT_PAD_DEAD, OPT_PAD_RESPONSE, OPT_JOY_DEAD,   // STICK DEAD ZONE, STICK RESPONSE, FLIGHT STICK DEAD ZONE (their LIVE bar)
         // DOGFIGHT's own axes and buttons (frontend_flight.cpp), in flight_bindings.h's order: axes, then buttons
         OPT_FLY_PITCH, OPT_FLY_ROLL, OPT_FLY_YAW, OPT_FLY_THROTTLE, OPT_FLY_FIRE, OPT_FLY_LOCK, OPT_FLY_VIEW, OPT_FLY_BRAKE,
         OPT_FLY_SETUP, OPT_FLY_RESET,

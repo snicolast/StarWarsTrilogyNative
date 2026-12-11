@@ -440,7 +440,7 @@ std::vector<Frontend::Item> Frontend::items() const {
                                               : L"How fast the lever swings over when you move the stick"},
                 {OPT_PAD_DEAD, L"STICK DEAD ZONE", std::to_wstring(settings.pad_dead) + L"%",
                  L"How far a stick moves before the sight does.  Lower: it answers sooner.  Raise it if the sight creeps "
-                 L"by itself (a worn stick).  Default 15%"},
+                 L"by itself (a worn stick).  Default 15%.  A flight stick's is FLIGHT STICK DEAD ZONE, in DEVICES"},
                 {OPT_PAD_RESPONSE, L"STICK RESPONSE", settings.pad_response == 1 ? L"LINEAR" : L"CURVE",
                  settings.pad_response == 1
                      ? (settings.pad_lever ? L"As far as the stick is pushed, at once: the stick is the lever, as in MAME (the whole lever at 85%)"
@@ -475,9 +475,9 @@ std::vector<Frontend::Item> Frontend::items() const {
                  L"Enable telemetry for use with motion simulators and haptics"},
                 {OPT_TELEMETRY_FORMAT, L"TELEMETRY FORMAT", L"OGS-TS",
                  L"Open Game Standards Telemetry (your craft's motion, shield, score and hits) for rigs and haptics that read it, by UDP multicast on port 40123"},
-                {OPT_JOY_DEAD, L"JOYSTICK DEAD ZONE", std::to_wstring(settings.joy_dead) + L"%",
-                 L"How far a flight stick or a cabinet's yoke moves before the lever does.  Raise it if the sight creeps by "
-                 L"itself (a worn yoke).  Default 4%"},
+                {OPT_JOY_DEAD, L"FLIGHT STICK DEAD ZONE", std::to_wstring(settings.joy_dead) + L"%",
+                 L"How far a flight stick, a HOTAS or a cabinet's yoke moves before the lever does.  Raise it if the sight "
+                 L"creeps by itself (a worn yoke).  Default 4%.  A gamepad's is STICK DEAD ZONE, in GAMEPAD"},
                 {OPT_CONNECTED, L"CONNECTED", connected,
                  gamepads.empty() ? L"No gamepad found.  Plug one in: it shows here as soon as the game sees it"
                                   : L"Found: " + gamepads,
@@ -1644,7 +1644,7 @@ int Frontend::resolution_index() const {
     return best;
 }
 
-// ---- STICK DEAD ZONE, STICK RESPONSE, JOYSTICK DEAD ZONE: their LIVE bar ----
+// ---- STICK DEAD ZONE, STICK RESPONSE, FLIGHT STICK DEAD ZONE: their LIVE bar ----
 
 void Frontend::stick_push(float pad, float joystick) {
     pad_push_ = pad, joy_push_ = joystick;
@@ -1670,7 +1670,7 @@ void Frontend::draw_stick_live(Id id, int x0, int x1, int y, int bottom) {
     fill(x0 + lw + U(14), y + U(14), x1, y + U(14) + std::max(1, U(1)), PAGE_LINE, 1);
     y += U(44);
     if (push < 0) {
-        text(ROW, U(22), joy ? L"NO JOYSTICK PLUGGED IN" : L"NO GAMEPAD PLUGGED IN", x0, y, 0, {PAGE_FAINT, PAGE_FAINT});
+        text(ROW, U(22), joy ? L"NO FLIGHT STICK PLUGGED IN" : L"NO GAMEPAD PLUGGED IN", x0, y, 0, {PAGE_FAINT, PAGE_FAINT});
         return;
     }
     const bool lever = joy || settings.pad_lever;

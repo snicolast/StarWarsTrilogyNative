@@ -22,7 +22,7 @@ constexpr float RUMBLE_STRENGTH[4] = {0.0f, 0.45f, 0.75f, 1.0f};
 // mapping: those are flight sticks first
 bool flight_stick(uint32_t id) { return SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_FLIGHT_STICK; }
 
-// One axis of a flight stick, -1..1 with its dead zone (JOYSTICK DEAD ZONE for
+// One axis of a flight stick, -1..1 with its dead zone (FLIGHT STICK DEAD ZONE for
 // the lever; DOGFIGHT's own 4%), straight (no curve: the stick's position is the lever's)
 float raw_axis(SDL_Joystick* j, int axis) { return std::max(-1.0f, float(SDL_GetJoystickAxis(j, axis)) / 32767.0f); }
 float flight_axis(SDL_Joystick* j, int axis, float dead = 0.04f) { return stick::joystick_axis(raw_axis(j, axis), dead); }
@@ -478,7 +478,7 @@ void Gamepads::poll_joystick(Slot& s, PadState& st, const GamepadSettings& set, 
     int nb = std::min(SDL_GetNumJoystickButtons(j), 32);
     for (int b = 0; b < nb; b++) now_down[b] = SDL_GetJoystickButton(j, b);
     auto pressed = [&](int b) { return now_down[b] && !s.buttons[b]; };
-    // The lever: JOYSTICK DEAD ZONE; DOGFIGHT keeps its own
+    // The lever: FLIGHT STICK DEAD ZONE; DOGFIGHT keeps its own
     const float dead = float(std::clamp(set.joy_dead, 0, stick::JOY_DEAD_MOST)) / 100.0f;
     float x = flight_axis(j, 0, dead), y = flight_axis(j, 1, dead);
     st.raw_push = focused ? std::max(std::fabs(raw_axis(j, 0)), std::fabs(raw_axis(j, 1))) : 0.0f;

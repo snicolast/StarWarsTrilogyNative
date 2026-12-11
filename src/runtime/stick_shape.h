@@ -1,5 +1,5 @@
 // How far a stick is pushed, as the aim gets it: OPTIONS > CONTROLS >
-// STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE (gamepad.cpp reads
+// STICK DEAD ZONE, STICK RESPONSE and FLIGHT STICK DEAD ZONE (gamepad.cpp reads
 // the sticks through these, the menu draws its LIVE bar with them), and the
 // game's own dead band in the lever's middle, which a pad's sight skips
 // (app_input.cpp). Plain numbers, nothing of SDL or of the game: tried by
@@ -26,7 +26,7 @@ namespace stick {
 
 // A pad's sticks (STICK DEAD ZONE, % of their travel; 15: the feel before the option)
 constexpr int DEAD_DEFAULT = 15, DEAD_MOST = 30;
-// A flight stick's or a yoke's (JOYSTICK DEAD ZONE): their springs centre them
+// A flight stick's or a yoke's (FLIGHT STICK DEAD ZONE): their springs centre them
 // well; a cabinet's worn yoke may need more
 constexpr int JOY_DEAD_DEFAULT = 4, JOY_DEAD_MOST = 20;
 

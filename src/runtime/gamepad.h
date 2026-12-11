@@ -83,7 +83,7 @@ struct PadState {
     bool joystick = false;   // a flight stick or other plain joystick, not a gamepad
     // How far it is pushed now, as it gives it (no dead zone), 0..1: a pad's
     // stick pushed the most, a joystick's axis (x or y) the most; the
-    // menu's LIVE bar under STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE
+    // menu's LIVE bar under STICK DEAD ZONE, STICK RESPONSE and FLIGHT STICK DEAD ZONE
     float raw_push = 0;
     // The sticks move the sight (STICK AIM SIGHT, a gamepad): it skips the
     // game's dead band in the lever's middle (app_input.cpp)

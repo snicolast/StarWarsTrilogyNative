@@ -1092,7 +1092,7 @@ int main(int argc, char** argv) {
             }
         }
         if (frontend.active()) frontend.flight_devices(g_pads.devices());   // (DOGFIGHT's rows: listening, the LIVE bars)
-        if (frontend.active()) {   // (STICK DEAD ZONE, STICK RESPONSE and JOYSTICK DEAD ZONE: the LIVE bar)
+        if (frontend.active()) {   // (STICK DEAD ZONE, STICK RESPONSE and FLIGHT STICK DEAD ZONE: the LIVE bar)
             float pad = -1, joy = -1;
             for (int i = 0; i < Gamepads::MAX; i++) {
                 const PadState& p = g_pads.pad(i);
