@@ -118,7 +118,7 @@ static int check_wall() {
     return 0;
 }
 
-static int check_floor() {
+static int check_floor(bool module) {
     // Eight background models for camera tracking and a ninth panel that
     // changes mesh as it crosses 200 units. Its two meshes have different
     // corners. The front edge of the detailed one comes very close.
@@ -139,7 +139,7 @@ static int check_floor() {
     memory.cullf(LODS + 1, 1e6f);
     memory.cullf(LODS + 3, 1e6f);
     R3DSceneBuilder builder;
-    builder.set_lod_motion(true);
+    if (module) game::setup_builder(builder);
     builder.set_vrom(rom.data(), rom.size());
     R3DScene scene;
     auto build = [&](unsigned frame, float depth, float offset = 0) {
@@ -157,6 +157,7 @@ static int check_floor() {
     };
     build(1, 208);
     CHECK(scene.vertices.size() == 966 && scene.vertices[0].pos[2] == -208);
+    CHECK(scene.backs.empty() == !module);
     build(2, 192);
     CHECK(scene.vertices[0].pos[2] == -152 && scene.vertices[0].prev[2] == -168);
     CHECK(scene.vertices[1].pos[2] == -232 && scene.vertices[1].prev[2] == -248);
@@ -174,7 +175,7 @@ static int check_floor() {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor();
+    if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);
     if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};

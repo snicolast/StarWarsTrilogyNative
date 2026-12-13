@@ -166,11 +166,6 @@ public:
     // Only the main build advances particles, sound events and the model catalogue.
     // Snapshots keep their own vertex pairing.
     void set_live_effects(bool on) { live_effects_ = on; }
-    // Follow rigid scenery across changes of detail in the standalone game.
-    void set_lod_motion(bool on) {
-        if (on != follow_lods_) prev_lods_.clear();
-        follow_lods_ = on;
-    }
     void set_keep_backs(bool on) { keep_backs_ = on; }
     // --view-model (debugging aid): these models alone before the camera, in
     // place of the scene (yaw in degrees, NaN: turning; pitch in degrees)
@@ -184,7 +179,6 @@ public:
 private:
     bool live_effects_ = true;
     bool keep_backs_ = false;
-    bool follow_lods_ = false;
     uint32_t back_base_ = 0;   // first culled vertex of the viewport being built
     std::vector<uint64_t> back_keys_;
     float stage_ms_[4] = {};

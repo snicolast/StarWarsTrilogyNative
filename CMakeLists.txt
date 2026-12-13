@@ -221,7 +221,10 @@ if(UNIX AND NOT APPLE)
         set(FT_DISABLE_${lib} ON CACHE BOOL "" FORCE)
     endforeach()
     set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-    set(FREETYPE_URL https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz)
+    # Same mirrors and SHA256 as NicoEngine. Either host can be down.
+    set(FREETYPE_URL
+        https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz
+        https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz)
     if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/downloads/freetype-2.13.3.tar.xz)   # saved there by hand, as the others
         set(FREETYPE_URL ${CMAKE_SOURCE_DIR}/third_party/downloads/freetype-2.13.3.tar.xz)
     endif()

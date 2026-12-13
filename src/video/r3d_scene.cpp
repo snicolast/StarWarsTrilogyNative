@@ -385,15 +385,11 @@ void R3DSceneBuilder::track_lods(const R3DScene& out, bool continuous) {
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
 void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
-    // The engine can pick up the next frame two ticks later. A wall then
+    // The scene builder can pick up the next frame two ticks later. A wall then
     // travels twice as far. Testing that as one tick can freeze just its
     // near edge. Only allow the extra step for continuously tracked scenery.
     const uint64_t ticks = out.frame - previous_frame_;
-#ifdef NICO_IN_ENGINE
     const bool two_ticks = tracked && ticks == 2;
-#else
-    constexpr bool two_ticks = false;
-#endif
     previous_frame_ = out.frame;
     out.moving = 0;
     // A face can turn into view between frames. Pair both lists with the
@@ -401,7 +397,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
     keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
-    if (follow_lods_) track_lods(out, tracked && (ticks == 1 || ticks == 2));
+    track_lods(out, tracked && (ticks == 1 || ticks == 2));
     auto& axes = axes_;
     auto& spinning = spinning_;
     axes.clear();
@@ -439,7 +435,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
             last_hi = hi;
             have_hi = true;
             last_spin = spinning.count(hi) != 0;
-            if (follow_lods_ && !lod_motion_.empty()) {
+            if (!lod_motion_.empty()) {
                 auto it = lod_motion_.find(hi);
                 motion = it == lod_motion_.end() ? nullptr : &it->second;
             }
@@ -1104,7 +1100,7 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
         // Identify the table independently of the selected entry. Only
         // rigid VROM geometry can use a previous node transform.
         uint32_t lod = 0;
-        if (follow_lods_ && models) {
+        if (models) {
             lod = r3d_mix_key(node_key_, viewport_key_);
             for (uint32_t e : entry) lod = r3d_mix_key(lod, e);
         }
