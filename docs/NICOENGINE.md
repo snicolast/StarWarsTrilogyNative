@@ -91,8 +91,10 @@ builds as before.
   controls' names and `save/controls.ini` (`frame/settings.cpp`, for OPTIONS >
   CONTROLS > KEYS), as The Lost World does, so the engine is needed to build.
 - **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
-- **The checks** (`clang-windows.yml`) build the module with a stand-in in
-  the place of the program, and check it exports `nico_game_entry` alone.
+- **The checks** use a stand-in for the recompiled program. Linux and macOS
+  copy `tests/no_rom` to `build/gen` to link the standalone executable. Windows
+  builds the module and checks it exports `nico_game_entry` alone. Only the
+  unit tests run.
 
 The library speaks to the engine through the API's plain C tables alone,
 so the engine and the game may be built with different compilers. It opens
