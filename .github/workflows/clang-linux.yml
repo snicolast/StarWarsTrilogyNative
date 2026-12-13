@@ -1,13 +1,5 @@
-# Checks the Linux build (docs/LINUX.md) on x86_64 and arm64: configures the
-# project as build_linux.sh does and builds what does not need the ROM: the
-# shaders, the Musashi generator, the unit tests (run too) and every source
-# file of the game but the one that includes the recompiled code. Linux has
-# the Mac's windows.h (src/platform/mac) and its own window, text and
-# pictures (src/platform/linux), so a change that uses a Win32 name they lack
-# builds on Windows and fails here. arm64 runs on an arm64 runner: char is
-# unsigned there, as on the Raspberry Pi. The game itself is never linked
-# here: its code is generated from the ROM, which is never in this
-# repository.
+# Link StarWarsTrilogy against the pinned NicoEngine with a stand-in for the
+# recompiled program. Only the unit tests run. No ROM or playable build is needed.
 name: clang on Linux
 
 on:
@@ -15,6 +7,7 @@ on:
     paths:
       - CMakeLists.txt
       - cmake/**
+      - res/**
       - src/**
       - tests/**
       - third_party/**
@@ -42,22 +35,12 @@ jobs:
             libpulse-dev libpipewire-0.3-dev libasound2-dev libudev-dev libdbus-1-dev
       - name: Configure
         run: |
-          # No generated code: the list of generated files is empty
           mkdir -p build/gen
-          echo 'set(GEN_SOURCES "")' > build/gen/files.cmake
+          cp tests/no_rom/* build/gen/
           cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-      - name: Build what does not need the ROM
+      - name: Build shaders, Musashi generator and unit tests
         run: cmake --build build/cmake --target shaders m68kmake tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test menu_music_test achievements_csv_test disk_writer_test telemetry_test gun_outputs_test dogfight_test flight_bindings_test stick_shape_test
       - name: Test
         run: ctest --test-dir build/cmake --output-on-failure
-      - name: Compile the game's own files
-        run: |
-          # Every object of the game but runtime.cpp and the engine's
-          # board.cpp, which include the recompiled code's fns.h. Compiled,
-          # not linked
-          ninja -C build/cmake -t targets all |
-            sed -n 's|^\(CMakeFiles/StarWarsTrilogy\.dir/.*\.o\): .*|\1|p' |
-            grep -v -e '/src/runtime/runtime\.cpp\.o$' -e '/model3/board/board\.cpp\.o$' > "$RUNNER_TEMP/objects.txt"
-          grep -q 'win32_linux\.cpp\.o$' "$RUNNER_TEMP/objects.txt"   # the list is the game's
-          echo "$(wc -l < "$RUNNER_TEMP/objects.txt") files"
-          xargs ninja -C build/cmake < "$RUNNER_TEMP/objects.txt"
+      - name: Link StarWarsTrilogy without a ROM
+        run: cmake --build build/cmake --target StarWarsTrilogy
