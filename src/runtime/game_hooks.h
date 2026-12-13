@@ -1,6 +1,8 @@
-// What the recompiled program's hooks (tools/recomp.py) call of this game's
-// own: the engine's board kit runtime (NicoEngine's model3/board/ppc_rt.h)
-// includes this header by its name. The sight's hooks are in aim_hooks.cpp.
+// What the recompiled program's hooks call of this game's own (the hooks are
+// tools/model3_game.py's: the code NicoEngine's recompiler puts after a few of
+// the game's instructions): the engine's board kit runtime (NicoEngine's
+// model3/board/ppc_rt.h) includes this header by its name. The sight's hooks
+// are in aim_hooks.cpp.
 #pragma once
 #include <cstdint>
 

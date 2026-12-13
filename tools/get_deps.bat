@@ -1,7 +1,9 @@
 @echo off
-rem Downloads what CMake builds with (SDL3, miniz and the HD pack, listed in
-rem third_party\deps.txt) into third_party\downloads, with retries, and checks
-rem their SHA256. CMake then uses those copies instead of downloading them itself.
+rem Downloads what the build takes (SDL3, miniz, the HD pack and NicoEngine, listed
+rem in third_party\deps.txt) into third_party\downloads, with retries, and checks
+rem their SHA256. The ROM tools and the recompiler are NicoEngine's, read from its
+rem archive there (tools\nico_tools.py); CMake then uses those copies instead of
+rem downloading them itself.
 rem build.bat calls this. If a download keeps failing (proxy, antivirus, flaky
 rem connection), save the file with a browser into third_party\downloads\ with the
 rem same name and run build.bat again.

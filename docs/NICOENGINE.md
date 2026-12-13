@@ -101,6 +101,38 @@ this folder says where it is, for the engine (not `hub.toml`, whose keys
 NicoLauncher checks). The engine refuses a module of an API version it does
 not read, with the reason.
 
+## The recompiler is the engine's
+
+The ROM tool, the analyser and the recompiler are NicoEngine's
+`tools/model3/` (its `docs/MODEL3_TOOLS.md`), the same ones every Model 3
+game runs. What is this game's is one file, `tools/model3_game.py`: its
+ROM's chips and how they interleave, the other sets it recognises, and its
+hooks (the sight's: what they call is `src/runtime/aim_hooks.cpp`). Where
+its program is (an 8 MB CROM whose first 2 MB the boot code copies to RAM 0)
+is what the tools take when a game says nothing.
+
+- **The same commands**: `tools/romtool.py`, `analyze.py` and `recomp.py`
+  are three lines each that run the engine's with that file
+  (`tools/nico_tools.py`, copied unchanged from the engine's
+  `tools/model3/in_game/`), with the same arguments as before, so
+  `build.bat`, `build_linux.sh`, `build_mac.sh` and `hub.toml` run what they
+  always ran. `tools/ppc.py` is gone with them.
+- **Which engine's**: the pinned one, read straight from its archive in
+  `third_party/downloads/` (no unpacking). That is why `build.bat` runs
+  `get_deps.bat`, and `build_linux.sh` and `build_mac.sh` run the new
+  `tools/get_deps.sh`, before extracting the ROM; NicoLauncher fetches every
+  file before its first step anyway. `NICOENGINE_DIR` names a NicoEngine
+  checkout to take the tools from instead.
+- **The ROM table** is still written twice, in `tools/model3_game.py` and
+  `src/runtime/rom_zip.cpp`; `tests/rom_table_test.py` now reads the first.
+- **`out/missing.txt`** and `tools/extra_entries.txt` add functions as they
+  did: the engine's analyser reads both.
+- **Checked** on 2026-12-13 with the real ROM: the engine's tools (at
+  `3712ebe`, the pinned commit) gave the same `build/gen`, file for file
+  (3,736 functions in 94 files), the same `out/` listing, functions and
+  report and the same `data/ram_boot.bin` as this game's own scripts did, and
+  `romtool.py` the same eight regions.
+
 ## Do not delete or rename
 
 The engine compiles these and calls them by name. Changing one breaks the

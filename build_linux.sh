@@ -35,6 +35,12 @@ esac
 
 command -v python3 >/dev/null 2>&1 || fail "Python 3 not found: install python3 with your package manager."
 
+# SDL3, miniz, the HD pack and NicoEngine, downloaded once into third_party/downloads.
+# First: the ROM tools and the recompiler below are NicoEngine's
+# (tools/nico_tools.py reads them from its archive), and CMake builds from
+# the same copies after them
+sh tools/get_deps.sh
+
 if [ -z "$ZIP" ]; then
     for z in swtrilgy.zip roms/swtrilgy.zip; do
         [ -f "$z" ] && ZIP=$z && break

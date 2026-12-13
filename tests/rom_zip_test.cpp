@@ -1,6 +1,6 @@
 // The ROM read from swtrilgy.zip (rom_zip.cpp): how the chips interleave, and
 // clear errors for a missing zip or a wrong one (tests/rom_table_test.py checks
-// the chip table itself against tools/romtool.py's)
+// the chip table itself against tools/model3_game.py's)
 #include <cstdio>
 #include <string>
 #include <vector>

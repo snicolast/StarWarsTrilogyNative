@@ -1,5 +1,6 @@
 """The ROM table is written twice: in C++ (src/runtime/rom_zip.cpp, the game
-reading the zip) and in Python (tools/romtool.py, the extraction to data/).
+reading the zip) and in Python (tools/model3_game.py, which NicoEngine's ROM
+tool reads for the extraction to data/).
 This test checks that both list the same regions, layouts and chips (name,
 CRC and offset, in the same order), so a fix in one cannot leave the other
 behind and the missing chip message stays true.
@@ -13,11 +14,11 @@ import sys
 
 
 def python_table(root):
-    spec = importlib.util.spec_from_file_location("romtool", os.path.join(root, "tools", "romtool.py"))
-    romtool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(romtool)
+    spec = importlib.util.spec_from_file_location("model3_game", os.path.join(root, "tools", "model3_game.py"))
+    game = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(game)
     return {region: (s["stride"], s["chunk"], s["swap"], [tuple(f) for f in s["files"]])
-            for region, s in romtool.REGIONS.items()}
+            for region, s in game.REGIONS.items()}
 
 
 def cpp_table(root):
@@ -50,11 +51,11 @@ def main():
         return 1
     for region in sorted(set(py) | set(cpp)):
         if region not in cpp:
-            print(f"FAILED: {region} is in romtool.py but not in rom_zip.cpp")
+            print(f"FAILED: {region} is in model3_game.py but not in rom_zip.cpp")
         elif region not in py:
-            print(f"FAILED: {region} is in rom_zip.cpp but not in romtool.py")
+            print(f"FAILED: {region} is in rom_zip.cpp but not in model3_game.py")
         elif py[region] != cpp[region]:
-            print(f"FAILED: {region} differs\n  romtool.py:  {describe(py[region])}\n  rom_zip.cpp: {describe(cpp[region])}")
+            print(f"FAILED: {region} differs\n  model3_game.py:  {describe(py[region])}\n  rom_zip.cpp: {describe(cpp[region])}")
         else:
             continue
         failed += 1
