@@ -466,6 +466,7 @@ int main(int argc, char** argv) {
         printf("[video] light x%.2f on the sun and the ambient light\n", g_opt.light_gain);
     }
     R3DSceneBuilder builder;
+    builder.set_lod_motion(true);
     builder.set_remove_letterbox(!g_opt.letterbox);
     if (!g_opt.view_models.empty()) builder.set_view_models(g_opt.view_models, g_opt.view_yaw, g_opt.view_pitch);
     builder.set_procedural_sky(new_effects);

@@ -180,12 +180,7 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
         }
     }
     auto t3 = clock::now();
-#ifdef NICO_IN_ENGINE
     link_previous(out, tracked);
-#else
-    (void)tracked;
-    link_previous(out, false);
-#endif
     if (live_effects_) r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
     if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
@@ -332,6 +327,59 @@ void R3DSceneBuilder::pair_copies() {
             prev_instances_.push_back({in.key, in.path, in.start, {in.origin[0], in.origin[1], in.origin[2]}});
 }
 
+// A panel can change detail while it moves past the camera. Its new mesh
+// has no matching corners in the old one. Recover the previous placement
+// of the *current* mesh from the node, never by matching different meshes.
+void R3DSceneBuilder::track_lods(const R3DScene& out, bool continuous) {
+    lod_motion_.clear();
+    lods_.clear();
+    for (const auto& v : out.viewports) {
+        if (!v.world || native_ || v.build_index >= viewport_instances_.size()) continue;
+        for (const auto& in : viewport_instances_[v.build_index]) {
+            if (!in.lod || in.flat) continue;
+            bool aligned = true;
+            for (int k = 0; k < 9; ++k)
+                if (std::fabs(in.axes[k] - v.world_axes[k]) > 0.001f) aligned = false;
+            if (!aligned) continue;
+            auto& now = lods_[in.lod];
+            memcpy(now.origin, in.origin, sizeof(now.origin));
+            memcpy(now.axes, in.axes, sizeof(now.axes));
+            for (int c = 0; c < 3; ++c) {
+                now.world[c] = v.camera[c];
+                for (int j = 0; j < 3; ++j) now.world[c] += in.axes[3 * c + j] * in.origin[j];
+            }
+            if (!continuous) continue;
+            auto it = prev_lods_.find(in.lod);
+            if (it == prev_lods_.end()) continue;
+            const auto& old = it->second;
+            // Reject a recycled node, moving prop or camera cut. The origin
+            // must agree with the motion independently tracked by the world.
+            float error = 0, trace = 0;
+            for (int j = 0; j < 3; ++j) error += std::fabs(now.world[j] - old.world[j]);
+            for (int j = 0; j < 9; ++j) trace += now.axes[j] * old.axes[j];
+            if (error >= 0.5f || trace < 1.0f + 2.0f * 0.866f) continue;
+            // Previous view = old origin + old axes * transpose(new axes)
+            //                 * (current view - new origin).
+            auto& m = lod_motion_[in.key].m;
+            M4::identity(m);
+            if (!memcmp(old.axes, now.axes, sizeof(now.axes))) {
+                for (int r = 0; r < 3; ++r) m[12 + r] = old.origin[r] - now.origin[r];
+                continue;
+            }
+            for (int r = 0; r < 3; ++r) {
+                m[12 + r] = old.origin[r];
+                for (int c = 0; c < 3; ++c) {
+                    float x = 0;
+                    for (int k = 0; k < 3; ++k) x += old.axes[3 * k + r] * now.axes[3 * k + c];
+                    m[4 * c + r] = x;
+                    m[12 + r] -= x * now.origin[c];
+                }
+            }
+        }
+    }
+    prev_lods_.swap(lods_);
+}
+
 // Fills R3DVertex::prev from the previous frame. Vertices that are new, or
 // jumped too far (a camera cut, a reused model), are not interpolated.
 // Neither are models that turned a lot since the previous frame (wheels):
@@ -340,7 +388,12 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     // The engine can pick up the next frame two ticks later. A wall then
     // travels twice as far. Testing that as one tick can freeze just its
     // near edge. Only allow the extra step for continuously tracked scenery.
-    const bool two_ticks = tracked && out.frame - previous_frame_ == 2;
+    const uint64_t ticks = out.frame - previous_frame_;
+#ifdef NICO_IN_ENGINE
+    const bool two_ticks = tracked && ticks == 2;
+#else
+    constexpr bool two_ticks = false;
+#endif
     previous_frame_ = out.frame;
     out.moving = 0;
     // A face can turn into view between frames. Pair both lists with the
@@ -348,6 +401,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
     keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
+    if (follow_lods_) track_lods(out, tracked && (ticks == 1 || ticks == 2));
     auto& axes = axes_;
     auto& spinning = spinning_;
     axes.clear();
@@ -373,6 +427,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     index_.reset(total / 3 + 16);
     uint32_t last_hi = 0;
     bool last_spin = false, have_hi = false;
+    const Mat* motion = nullptr;
     for (size_t i = 0; i < total; i++) {
         R3DVertex& v = i < drawn ? out.vertices[i] : out.backs[i - drawn];
         memcpy(v.prev, v.pos, sizeof(v.pos));
@@ -380,8 +435,21 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
         uint32_t corner = uint32_t(key & 7);
         if (corner == 0) index_.insert(poly, uint32_t(i));
         uint32_t hi = uint32_t(key >> 32);
-        if (!have_hi || hi != last_hi) last_hi = hi, last_spin = spinning.count(hi) != 0, have_hi = true;
+        if (!have_hi || hi != last_hi) {
+            last_hi = hi;
+            have_hi = true;
+            last_spin = spinning.count(hi) != 0;
+            if (follow_lods_ && !lod_motion_.empty()) {
+                auto it = lod_motion_.find(hi);
+                motion = it == lod_motion_.end() ? nullptr : &it->second;
+            }
+        }
         if (last_spin) continue;
+        if (motion && (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD) {
+            M4::point(motion->m, v.pos, v.prev);
+            if (i < drawn) out.moving += memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
+            continue;
+        }
         uint32_t was = prev_index_.find(poly);
         if (was == KeyIndex::EMPTY) continue;
         size_t j = size_t(was) + corner;
@@ -1033,10 +1101,17 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
         else if (fade < 1.0f / 32.0f) fade = 0;
         float parent_alpha = a.alpha;
         bool models = child & 0x01000000;
+        // Identify the table independently of the selected entry. Only
+        // rigid VROM geometry can use a previous node transform.
+        uint32_t lod = 0;
+        if (follow_lods_ && models) {
+            lod = r3d_mix_key(node_key_, viewport_key_);
+            for (uint32_t e : entry) lod = r3d_mix_key(lod, e);
+        }
         auto visit = [&](uint32_t e, float alpha) {
             Attribs b = a;
             b.alpha = alpha;
-            if (models) model(e & 0xFFFFFF, m, b);
+            if (models) model(e & 0xFFFFFF, m, b, lod);
             else node(e & 0xFFFFFF, m, b, depth + 1);
         };
         if (fade > 0) visit(entry[k], parent_alpha * fade);
@@ -1049,7 +1124,7 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
     }
 }
 
-void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
+void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
     if (a.alpha <= 0) return;
     // Rotation part used for normals; normals are divided by the model scale
     float inv_scale = a.model_scale != 0 ? 1.0f / a.model_scale : 1.0f;
@@ -1247,6 +1322,17 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
         in.flat = size > 0 && std::fabs(det) < 1e-3f * size;
         in.path = path;
         in.start = start_addr;
+        if (lod && start_addr >= 0x100000) {
+            // The transpose in track_lods is an inverse only for an orthonormal basis.
+            bool rigid = true;
+            for (int c = 0; c < 3; ++c)
+                for (int r = 0; r <= c; ++r) {
+                    float dot = 0;
+                    for (int j = 0; j < 3; ++j) dot += q[c * 4 + j] * q[r * 4 + j];
+                    if (std::fabs(dot - (c == r ? 1.0f : 0.0f)) > 0.001f) rigid = false;
+                }
+            if (rigid) in.lod = lod;
+        }
         in.back[0] = back_from;
         in.back[1] = uint32_t(out_->backs.size()) - back_base_;
         instances_.push_back(in);

@@ -68,6 +68,14 @@ static int check_backs(bool translucent) {
     return 0;
 }
 
+static void repeat_model(Memory& memory, uint32_t (&words)[42]) {
+    for (unsigned i = 0; i < 20; ++i) {
+        if (i != 19) words[24] &= ~4u;
+        else words[24] |= 4;
+        for (unsigned j = 0; j < 42; ++j) memory.poly(MODEL + 42 * i + j, words[j]);
+    }
+}
+
 static int check_wall() {
     auto memory = test_frame();
     // Eight aligned models of 40 polygons to establish a tracked world.
@@ -76,11 +84,7 @@ static int check_wall() {
     memory.poly(MODEL + 15, coord(8));
     uint32_t words[42];
     memcpy(words, memory.pages.at(0x9800)->data() + 4 * MODEL, sizeof(words));
-    for (unsigned i = 0; i < 20; ++i) {
-        if (i != 19) words[24] &= ~4u;
-        else words[24] |= 4;
-        for (unsigned j = 0; j < 42; ++j) memory.poly(MODEL + 42 * i + j, words[j]);
-    }
+    repeat_model(memory, words);
     R3DSceneBuilder builder;
     game::setup_builder(builder);
     R3DScene scene;
@@ -114,7 +118,63 @@ static int check_wall() {
     return 0;
 }
 
+static int check_floor() {
+    // Eight background models for camera tracking and a ninth panel that
+    // changes mesh as it crosses 200 units. Its two meshes have different
+    // corners. The front edge of the detailed one comes very close.
+    auto memory = test_frame();
+    uint32_t words[42];
+    memcpy(words, memory.pages.at(0x9800)->data() + 4 * MODEL, sizeof(words));
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    constexpr uint32_t fine = 0x100000, coarse = fine + 64;
+    memcpy(rom.data() + 64 * 4, words, sizeof(words));
+    words[7] = words[19] = coord(-40);
+    words[11] = words[15] = coord(40);
+    memcpy(rom.data(), words, sizeof(words));
+    repeat_model(memory, words);
+    constexpr uint32_t table = 0x600;
+    memory.cull(table, 0x01000000 | fine);
+    for (int i = 1; i < 4; ++i) memory.cull(table + i, 0x01000000 | coarse);
+    memory.cullf(LODS, 1.4f / 200);
+    memory.cullf(LODS + 1, 1e6f);
+    memory.cullf(LODS + 3, 1e6f);
+    R3DSceneBuilder builder;
+    builder.set_lod_motion(true);
+    builder.set_vrom(rom.data(), rom.size());
+    R3DScene scene;
+    auto build = [&](unsigned frame, float depth, float offset = 0) {
+        for (unsigned i = 0; i <= 8; ++i) {
+            const uint32_t node = 0x2000 + i * 0x20;
+            memory.cull(node, i == 8 ? 0x19 : 0x11);
+            memory.cull(node + 3, i == 8 ? 0 : 0x7fu << 12);
+            memory.cullf(node + 4, depth + (i == 8 ? offset : 0));
+            memory.cullf(node + 5, 4.0f * i);
+            memory.cull(node + 7, 0x01000000 | (i == 8 ? table : MODEL));
+            memory.cull(node + 8, i == 8 ? 0 : node + 0x20);
+        }
+        memory.cull(VIEWPORT + 2, 0x2000);
+        builder.build(*memory.state(frame), scene);
+    };
+    build(1, 208);
+    CHECK(scene.vertices.size() == 966 && scene.vertices[0].pos[2] == -208);
+    build(2, 192);
+    CHECK(scene.vertices[0].pos[2] == -152 && scene.vertices[0].prev[2] == -168);
+    CHECK(scene.vertices[1].pos[2] == -232 && scene.vertices[1].prev[2] == -248);
+    for (int i = 3; i <= 10; ++i) build(i, float(224 - 16 * i));
+    // At depth 64 the near corner used to freeze, stretching the floor.
+    CHECK(scene.vertices[0].pos[2] == -24 && scene.vertices[0].prev[2] == -40);
+    CHECK(scene.vertices[1].pos[2] == -104 && scene.vertices[1].prev[2] == -120);
+    build(11, 48, 80);   // the game recycled this node
+    CHECK(scene.vertices[0].prev[2] == scene.vertices[0].pos[2]);
+    build(12, 240);      // camera cut
+    CHECK(scene.vertices[0].prev[2] == scene.vertices[0].pos[2]);
+    build(15, 192);      // stale history across a longer gap
+    CHECK(scene.vertices[0].prev[2] == scene.vertices[0].pos[2]);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor();
     if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};
