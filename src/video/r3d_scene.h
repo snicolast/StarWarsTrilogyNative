@@ -201,13 +201,20 @@ private:
     void node(uint32_t addr, const Mat& m, Attribs a, int depth);
     void node_ptr(uint32_t ptr, const Mat& m, const Attribs& a, int depth);
     void pointer_list(uint32_t addr, const Mat& m, const Attribs& a, int depth);
-    void model(uint32_t addr, const Mat& m, const Attribs& a);
+    void model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod = 0);
     void view_models(const R3DViewport& v);
     void native_items();
     void native_fixed(R3DScene& out);
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);
+    void track_lods(const R3DScene& out, bool continuous);
+    struct LodPose {
+        float origin[3], axes[9];
+        float world[3];
+    };
+    std::unordered_map<uint32_t, LodPose> lods_, prev_lods_;
+    std::unordered_map<uint32_t, Mat> lod_motion_;
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built

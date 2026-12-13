@@ -67,11 +67,35 @@ bool rom_file(const char* name, std::vector<uint8_t>& out) { return load_rom(nam
 
 // ---- The table's settings: the sound and the skies (the lever's and a pad's vibration are the engine's) ----
 const char* const SKIES[] = {"Original", "Procedural"};
-constexpr size_t SETTINGS = 3;
+// A launch option for the editor. The running board owns g_debug_jump
+// after startup, so changing the setting cannot interrupt play.
+constexpr const char* STARTS[] = {
+    "Cabinet", "Yavin 1", "Yavin 2", "Yavin 3 (trench)",
+    "Hoth 1", "Hoth 2", "Hoth 3", "Endor 1", "Endor 2", "Endor 3",
+    "Space stage 2 (1)", "Space stage 2 (2)", "Space stage 2 (3)", "Duel 1", "Duel 2"
+};
+constexpr int START_COUNT = sizeof(STARTS) / sizeof(STARTS[0]);
+int start_at = 0;
+constexpr size_t SETTINGS = 4;
+
+// Same stage * 4 + phase as the standalone DEBUG menu. The duels have one phase.
+constexpr int debug_choice(int index) {
+    constexpr int jump[] = {-1, 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 20};
+    static_assert(sizeof(jump) / sizeof(jump[0]) == START_COUNT);
+    return index >= 0 && index < START_COUNT ? jump[index] : -1;
+}
+static_assert(debug_choice(0) == -1 && debug_choice(3) == 2 && debug_choice(4) == 4 &&
+              debug_choice(12) == 14 && debug_choice(13) == 16 && debug_choice(14) == 20);
 
 int setting(size_t index, NicoSetting* out) {
     *out = NicoSetting{};
     out->hint = out->unit = "";
+    if (index == 3) {
+        out->id = "swt_phase", out->group = "Debug", out->label = "Start at", out->kind = NICO_SETTING_CHOICE;
+        out->choices = STARTS, out->value = start_at, out->initial = 0, out->least = 0, out->most = START_COUNT - 1, out->step = 1;
+        out->hint = "Choose before the first F5. Restart NicoEngine to change an active game. Cabinet restores normal startup.";
+        return 1;
+    }
     if (index == 2) {
         out->id = "sky", out->group = "Effects", out->label = "Sky", out->kind = NICO_SETTING_CHOICE;
         out->choices = SKIES, out->value = g_sky, out->initial = 1, out->least = 0, out->most = 1, out->step = 1;
@@ -92,6 +116,11 @@ int setting(size_t index, NicoSetting* out) {
 }
 
 int set(const char* id, int value) {
+    if (!strcmp(id, "swt_phase")) {
+        if (value < 0 || value >= START_COUNT) return 0;
+        start_at = value;
+        return 1;
+    }
     if (!strcmp(id, "sky")) {
         if (value < 0 || value > 1) return 0;
         g_sky = value;
@@ -170,7 +199,8 @@ bool start_game(const std::string& data_dir, const std::string& save_dir, std::s
     // The sight as big as the cabinet draws it: the game's own window draws
     // it smaller, and the emulator then takes the lever that much farther
     g_sight_scale = 1.0f;
-    set_unseen(!g_opt.show_boot);   // (and the sound's DSP off, muted, while unseen)
+    g_debug_jump = debug_choice(start_at);
+    set_unseen(g_debug_jump >= 0 || !g_opt.show_boot);   // (and the sound's DSP off, muted, while unseen)
     // The game's code uses the original CPU's stack as memory and nests many
     // calls: it runs on a thread with 512 MB of stack, as in the game
     HANDLE thread = CreateThread(nullptr, 512u << 20, game_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
@@ -222,6 +252,8 @@ const char* const BUTTON_NAMES[BUTTONS] = {"Trigger", "Second trigger", "EVENT b
 // as in the game's own window (each press of the trigger and of the second
 // trigger is the module's own jolt)
 void controls(const NicoControls* now) {
+    // arcade_entry_frame supplies the coin, START and trigger during a jump.
+    if (g_debug_jump >= 0) return;
     Inputs& in = g_inputs;
     PlayerInputs& p = in.p[0];
     for (int i = 0; i < 2; i++) in.p[i].coin = now->cabinet.coin[i] != 0, in.p[i].start = now->cabinet.start[i] != 0;

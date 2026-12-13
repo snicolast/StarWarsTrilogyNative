@@ -33,6 +33,26 @@ Inside the engine the game is the cabinet's: a coin and START, attract mode,
 no menu of the PC edition, nothing written to `save/` but the cabinet's
 EEPROM (kept apart from the game's own).
 
+## Testing a phase
+
+Open the SWT project in NicoEngine. Before the first F5, press **F1** and
+choose **Debug > Start at > Yavin 3 (trench)**. Close the menu and press
+**F5**. The board runs through the earlier phases at full speed with sound
+muted, using the same phase jump as the standalone DEBUG menu. The engine
+saves the selection. Pick **Cabinet** to restore normal startup. Once the
+game has started, F5 resumes it. Restart NicoEngine to use a new selection.
+
+For one launch without saving the selection, run this in the engine folder
+with the path to your SWT project.
+
+```bat
+NicoEngine.exe "C:\Games\StarWarsTrilogyNative" --play --set swt_phase=3
+```
+
+The values are 0 for the cabinet, 1–3 for Yavin, 4–6 for Hoth, 7–9 for
+Endor, 10–12 for the second space stage and 13–14 for the duels.
+`SWT_DEBUG_MENU` controls the standalone menu only.
+
 ## The pieces
 
 | # | Piece | This game |
