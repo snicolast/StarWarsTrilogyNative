@@ -53,6 +53,15 @@ The values are 0 for the cabinet, 1–3 for Yavin, 4–6 for Hoth, 7–9 for
 Endor, 10–12 for the second space stage and 13–14 for the duels.
 `SWT_DEBUG_MENU` controls the standalone menu only.
 
+## Motion Smooth
+
+The standalone game and the module use the pinned engine's
+`model3/motion/rigid_motion.h` for rigid scenery across detail changes and
+for the travel limit when a frame was skipped. SWT still tracks the camera,
+identifies rigid VROM nodes, pairs repeated models and handles native scenes.
+The standalone build reads `model3/kit.cmake`. The module requests `motion` in
+`src/engine/nico_game.cmake`. Both keep SWT's scene builder.
+
 ## The pieces
 
 | # | Piece | This game |
@@ -68,7 +77,7 @@ Endor, 10–12 for the second space stage and 13–14 for the duels.
 | 9 | Runtime hooks | `live_host.cpp`: 9 stand-ins, and `stats_frame` and `swt_playing` as the game's own |
 | 10 | Controls | The engine's lever module (`NICO_MODULE_LEVER`, its `modules/lever.h`), run by the engine: the table's `controls` gives where the lever is held (the game's own `set_player_aim`, which knows which way up the lever is in a duel), the trigger, the second trigger, the EVENT button and the cabinet's buttons to the game's `Inputs`; a pad's coin and START are the game's `press_coin` and `press_start`; the drive board's force (`g_ffb_shake`) goes to the pad that flies through the engine (`NicoHost::rumble`). `lever_needs` tells the module how much the game widened its view, that the lever's whole travel takes the sight over 1 / 1.2 of it (as `app_input.cpp`), the screen's shape and the buttons' names |
 | 11 | Settings | The table's `setting_count`, `setting`, `set`: Sound, Music and Sky (Original or Procedural). The lever's pages (Keyboard, Mouse, Pad) and a pad's vibration are the engine's |
-| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, run on the engine's Model 3 board (`NICO_GAME_KIT board sound`: its `model3/board/ppc_rt.h`, with the game's `src/runtime/game_hooks.h`) |
+| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, run on the engine's Model 3 board (`NICO_GAME_KIT board sound motion`: its `model3/board/ppc_rt.h`, with the game's `src/runtime/game_hooks.h`) |
 | 13 | Weather | None |
 
 From version 2 the engine's host calls the game's table; from version 6
@@ -173,7 +182,7 @@ game's module, not the game's own program.
 `image_io.cpp`, `r3d_explosions.cpp`; `src/audio/explosion_sound.cpp`,
 `src/runtime/env_switches.cpp`; and the files listed in `nico_game.cmake`
 (`NICO_GAME_LIVE_SOURCES`, the Z80 and the Musashi cores), and the engine's
-own Model 3 board and sound board (`NICO_GAME_KIT`). A file moved or
+Model 3 board, sound and motion kits (`NICO_GAME_KIT`). A file moved or
 split there is fixed in `nico_game.cmake`, in the same pull request.
 
 **The scene builder** (`r3d_scene.h`): `R3DSceneBuilder::build`, `set_vrom`,

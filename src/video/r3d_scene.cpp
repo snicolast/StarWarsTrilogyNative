@@ -327,77 +327,25 @@ void R3DSceneBuilder::pair_copies() {
             prev_instances_.push_back({in.key, in.path, in.start, {in.origin[0], in.origin[1], in.origin[2]}});
 }
 
-// A panel can change detail while it moves past the camera. Its new mesh
-// has no matching corners in the old one. Recover the previous placement
-// of the *current* mesh from the node, never by matching different meshes.
-void R3DSceneBuilder::track_lods(const R3DScene& out, bool continuous) {
-    lod_motion_.clear();
-    lods_.clear();
-    for (const auto& v : out.viewports) {
-        if (!v.world || native_ || v.build_index >= viewport_instances_.size()) continue;
-        for (const auto& in : viewport_instances_[v.build_index]) {
-            if (!in.lod || in.flat) continue;
-            bool aligned = true;
-            for (int k = 0; k < 9; ++k)
-                if (std::fabs(in.axes[k] - v.world_axes[k]) > 0.001f) aligned = false;
-            if (!aligned) continue;
-            auto& now = lods_[in.lod];
-            memcpy(now.origin, in.origin, sizeof(now.origin));
-            memcpy(now.axes, in.axes, sizeof(now.axes));
-            for (int c = 0; c < 3; ++c) {
-                now.world[c] = v.camera[c];
-                for (int j = 0; j < 3; ++j) now.world[c] += in.axes[3 * c + j] * in.origin[j];
-            }
-            if (!continuous) continue;
-            auto it = prev_lods_.find(in.lod);
-            if (it == prev_lods_.end()) continue;
-            const auto& old = it->second;
-            // Reject a recycled node, moving prop or camera cut. The origin
-            // must agree with the motion independently tracked by the world.
-            float error = 0, trace = 0;
-            for (int j = 0; j < 3; ++j) error += std::fabs(now.world[j] - old.world[j]);
-            for (int j = 0; j < 9; ++j) trace += now.axes[j] * old.axes[j];
-            if (error >= 0.5f || trace < 1.0f + 2.0f * 0.866f) continue;
-            // Previous view = old origin + old axes * transpose(new axes)
-            //                 * (current view - new origin).
-            auto& m = lod_motion_[in.key].m;
-            M4::identity(m);
-            if (!memcmp(old.axes, now.axes, sizeof(now.axes))) {
-                for (int r = 0; r < 3; ++r) m[12 + r] = old.origin[r] - now.origin[r];
-                continue;
-            }
-            for (int r = 0; r < 3; ++r) {
-                m[12 + r] = old.origin[r];
-                for (int c = 0; c < 3; ++c) {
-                    float x = 0;
-                    for (int k = 0; k < 3; ++k) x += old.axes[3 * k + r] * now.axes[3 * k + c];
-                    m[4 * c + r] = x;
-                    m[12 + r] -= x * now.origin[c];
-                }
-            }
-        }
-    }
-    prev_lods_.swap(lods_);
-}
-
 // Fills R3DVertex::prev from the previous frame. Vertices that are new, or
 // jumped too far (a camera cut, a reused model), are not interpolated.
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
 void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
-    // The scene builder can pick up the next frame two ticks later. A wall then
-    // travels twice as far. Testing that as one tick can freeze just its
-    // near edge. Only allow the extra step for continuously tracked scenery.
-    const uint64_t ticks = out.frame - previous_frame_;
-    const bool two_ticks = tracked && ticks == 2;
-    previous_frame_ = out.frame;
+    motion_.begin_frame(out.frame, tracked);
     out.moving = 0;
     // A face can turn into view between frames. Pair both lists with the
     // same instance keys, including the remapping of repeated models.
     const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
     keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
-    track_lods(out, tracked && (ticks == 1 || ticks == 2));
+    // Both meshes in a fade share the same node. Keep native scenes and
+    // flattened models on SWT's normal vertex pairing path.
+    for (const auto& v : out.viewports) {
+        if (!v.world || native_ || v.build_index >= viewport_instances_.size()) continue;
+        for (const auto& in : viewport_instances_[v.build_index])
+            if (in.lod && !in.flat) motion_.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
+    }
     auto& axes = axes_;
     auto& spinning = spinning_;
     axes.clear();
@@ -423,7 +371,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     index_.reset(total / 3 + 16);
     uint32_t last_hi = 0;
     bool last_spin = false, have_hi = false;
-    const Mat* motion = nullptr;
+    const model3_motion::Transform* motion = nullptr;
     for (size_t i = 0; i < total; i++) {
         R3DVertex& v = i < drawn ? out.vertices[i] : out.backs[i - drawn];
         memcpy(v.prev, v.pos, sizeof(v.pos));
@@ -435,14 +383,12 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
             last_hi = hi;
             have_hi = true;
             last_spin = spinning.count(hi) != 0;
-            if (!lod_motion_.empty()) {
-                auto it = lod_motion_.find(hi);
-                motion = it == lod_motion_.end() ? nullptr : &it->second;
-            }
+            motion = motion_.find(hi);
         }
         if (last_spin) continue;
-        if (motion && (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD) {
-            M4::point(motion->m, v.pos, v.prev);
+        const bool scenery = (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
+        if (motion && scenery) {
+            motion->apply(v.pos, v.prev);
             if (i < drawn) out.moving += memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
             continue;
         }
@@ -452,8 +398,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
         if (j >= prev_positions_.size() || j >= prev_keys_.size() || prev_keys_[j] != key) continue;
         const float* p = prev_positions_[j].data();
         float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
-        float limit = 0.25f * std::max(1.0f, std::fabs(v.pos[2]));
-        if (two_ticks && (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD) limit *= 2;
+        const float limit = motion_.travel_limit(v.pos[2], scenery);
         if (dx * dx + dy * dy + dz * dz > limit * limit) continue;
         memcpy(v.prev, p, sizeof(v.prev));
         if (i < drawn) out.moving += dx != 0 || dy != 0 || dz != 0;
@@ -1318,17 +1263,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
         in.flat = size > 0 && std::fabs(det) < 1e-3f * size;
         in.path = path;
         in.start = start_addr;
-        if (lod && start_addr >= 0x100000) {
-            // The transpose in track_lods is an inverse only for an orthonormal basis.
-            bool rigid = true;
-            for (int c = 0; c < 3; ++c)
-                for (int r = 0; r <= c; ++r) {
-                    float dot = 0;
-                    for (int j = 0; j < 3; ++j) dot += q[c * 4 + j] * q[r * 4 + j];
-                    if (std::fabs(dot - (c == r ? 1.0f : 0.0f)) > 0.001f) rigid = false;
-                }
-            if (rigid) in.lod = lod;
-        }
+        if (lod && start_addr >= 0x100000 && model3_motion::rigid_basis(q)) in.lod = lod;
         in.back[0] = back_from;
         in.back[1] = uint32_t(out_->backs.size()) - back_base_;
         instances_.push_back(in);

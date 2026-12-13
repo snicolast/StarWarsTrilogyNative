@@ -160,25 +160,16 @@ if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
     message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
 endif()
 message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
-# The Model 3 board and sound board the game runs on: the engine's kit
-# (NicoEngine's docs/MODEL3_BOARD.md), with this game's own part of each
-# (src/runtime/runtime.cpp, src/audio/cabinet_sound.cpp). The PC's sound
-# output is the kit's on Windows, src/platform's elsewhere (PLATFORM_SOURCES)
-if(NOT EXISTS ${NICO_ENGINE_DIR}/model3/board/board.cpp)
-    message(FATAL_ERROR "The NicoEngine in ${NICO_ENGINE_DIR} has no Model 3 board kit (model3/board): pin a newer one (tools/pin_engine.py)")
+# Use the pinned kit's source and include lists for the standalone build.
+# The module selects the same board, sound and motion in nico_game.cmake.
+if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/motion/rigid_motion.h")
+    message(FATAL_ERROR "NicoEngine at ${NICO_ENGINE_DIR} needs the Model 3 motion kit (tools/pin_engine.py)")
 endif()
-set(NICO_KIT_BOARD_SOURCES
-    ${NICO_ENGINE_DIR}/model3/board/board.cpp
-    ${NICO_ENGINE_DIR}/model3/board/eeprom.cpp
-    ${NICO_ENGINE_DIR}/model3/board/disk_writer.cpp
-    ${NICO_ENGINE_DIR}/model3/board/jtag.cpp
-    ${NICO_ENGINE_DIR}/model3/board/r3d_memory.cpp
-    ${NICO_ENGINE_DIR}/model3/board/scsi53c810.cpp)
-set(NICO_KIT_SOUND_SOURCES
-    ${NICO_ENGINE_DIR}/model3/sound/audio_stream.cpp
-    ${NICO_ENGINE_DIR}/model3/sound/scsp.cpp
-    ${NICO_ENGINE_DIR}/model3/sound/sound_board.cpp)
-set(NICO_KIT_INCLUDE ${NICO_ENGINE_DIR}/model3/board ${NICO_ENGINE_DIR}/model3/sound)
+include("${NICO_ENGINE_DIR}/model3/kit.cmake")
+if(UNIX)
+    # Linux and macOS share the SDL output in PLATFORM_SOURCES.
+    list(FILTER NICO_KIT_SOUND_SOURCES EXCLUDE REGEX "/audio_out[.]cpp$")
+endif()
 # BUTTON PROMPTS: a PlayStation pad's buttons (NicoEngine's res/pad/ps, drawn
 # for the ports from ElDuderino's CC0 icons), copied into the game's folder
 # beside the HD pack's Xbox ones (res/pad/ps/; COPYONLY: written only when they differ)
@@ -315,7 +306,6 @@ elseif(APPLE)
 else()
     set(PLATFORM_SOURCES
         src/runtime/mouse_confine.cpp
-        ${NICO_ENGINE_DIR}/model3/sound/audio_out.cpp
         ${DLSS_SOURCE}
         src/ui/menu_music.cpp
         src/ui/splash_video.cpp

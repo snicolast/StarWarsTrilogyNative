@@ -12,6 +12,7 @@
 
 #include "r3d_state.h"
 #include "r3d_world.h"
+#include "rigid_motion.h"
 
 class NativeImages;
 
@@ -208,13 +209,7 @@ private:
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);
-    void track_lods(const R3DScene& out, bool continuous);
-    struct LodPose {
-        float origin[3], axes[9];
-        float world[3];
-    };
-    std::unordered_map<uint32_t, LodPose> lods_, prev_lods_;
-    std::unordered_map<uint32_t, Mat> lod_motion_;
+    model3_motion::RigidMotion motion_;
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built
@@ -283,5 +278,4 @@ private:
     std::vector<R3DInstance> instances_;                         // viewport being built
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
-    uint64_t previous_frame_ = 0;
 };
