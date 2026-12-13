@@ -332,11 +332,9 @@ void R3DSceneBuilder::pair_copies() {
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
 void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
-    motion_.begin_frame(out.frame, tracked);
-    out.moving = 0;
+    motion_.rigid.begin_frame(out.frame, tracked);
     // A face can turn into view between frames. Pair both lists with the
     // same instance keys, including the remapping of repeated models.
-    const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
     keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
     // Both meshes in a fade share the same node. Keep native scenes and
@@ -344,103 +342,11 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     for (const auto& v : out.viewports) {
         if (!v.world || native_ || v.build_index >= viewport_instances_.size()) continue;
         for (const auto& in : viewport_instances_[v.build_index])
-            if (in.lod && !in.flat) motion_.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
+            if (in.lod && !in.flat) motion_.rigid.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
     }
-    auto& axes = axes_;
-    auto& spinning = spinning_;
-    axes.clear();
-    spinning.clear();
-    for (const auto& list : viewport_instances_)
-        for (const R3DInstance& in : list) {
-            std::array<float, 9>& a = axes[in.key];
-            memcpy(a.data(), in.axes, sizeof(in.axes));
-            auto it = prev_axes_.find(in.key);
-            if (it == prev_axes_.end()) continue;
-            // Rotation angle between both frames: trace(prev^T now) = 1 + 2 cos(angle)
-            float trace = 0;
-            for (int i = 0; i < 9; i++) trace += a[i] * it->second[i];
-            if (trace < 1.0f + 2.0f * 0.866f) spinning.insert(in.key);   // more than 30 degrees
-        }
-    prev_axes_.swap(axes);
-    // One entry per polygon (its key without the corner, the low 3 bits:
-    // its first vertex), its corners following it; a vertex's partner is
-    // checked by its whole key (a per-vertex map took most of the frame
-    // with 40000 polygons), in an open-addressing table kept from frame to
-    // frame (Lost World's: a new std::unordered_map each frame was most of
-    // the preparation's time)
-    index_.reset(total / 3 + 16);
-    uint32_t last_hi = 0;
-    bool last_spin = false, have_hi = false;
-    const model3_motion::Transform* motion = nullptr;
-    for (size_t i = 0; i < total; i++) {
-        R3DVertex& v = i < drawn ? out.vertices[i] : out.backs[i - drawn];
-        memcpy(v.prev, v.pos, sizeof(v.pos));
-        uint64_t key = keys_[i], poly = key & ~7ull;
-        uint32_t corner = uint32_t(key & 7);
-        if (corner == 0) index_.insert(poly, uint32_t(i));
-        uint32_t hi = uint32_t(key >> 32);
-        if (!have_hi || hi != last_hi) {
-            last_hi = hi;
-            have_hi = true;
-            last_spin = spinning.count(hi) != 0;
-            motion = motion_.find(hi);
-        }
-        if (last_spin) continue;
-        const bool scenery = (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
-        if (motion && scenery) {
-            motion->apply(v.pos, v.prev);
-            if (i < drawn) out.moving += memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
-            continue;
-        }
-        uint32_t was = prev_index_.find(poly);
-        if (was == KeyIndex::EMPTY) continue;
-        size_t j = size_t(was) + corner;
-        if (j >= prev_positions_.size() || j >= prev_keys_.size() || prev_keys_[j] != key) continue;
-        const float* p = prev_positions_[j].data();
-        float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
-        const float limit = motion_.travel_limit(v.pos[2], scenery);
-        if (dx * dx + dy * dy + dz * dz > limit * limit) continue;
-        memcpy(v.prev, p, sizeof(v.prev));
-        if (i < drawn) out.moving += dx != 0 || dy != 0 || dz != 0;
-    }
-    std::swap(prev_index_, index_);
-    // Only the positions are kept (a copy of every whole vertex was most of
-    // the rest); the vectors keep their room
-    prev_positions_.resize(total);
-    for (size_t i = 0; i < drawn; i++) memcpy(prev_positions_[i].data(), out.vertices[i].pos, 12);
-    for (size_t i = 0; i < out.backs.size(); i++) memcpy(prev_positions_[drawn + i].data(), out.backs[i].pos, 12);
-    prev_keys_.swap(keys_);
-}
-
-void R3DSceneBuilder::KeyIndex::reset(size_t count) {
-    size_t size = 1024;
-    while (size < 2 * count) size *= 2;
-    if (vertex.size() != size) {
-        keys.resize(size);
-        vertex.assign(size, EMPTY);
-        mask = uint32_t(size - 1);
-    } else {
-        std::fill(vertex.begin(), vertex.end(), EMPTY);
-    }
-}
-
-void R3DSceneBuilder::KeyIndex::insert(uint64_t key, uint32_t v) {
-    for (uint32_t at = uint32_t((key * 0x9E3779B97F4A7C15ull) >> 32) & mask;; at = (at + 1) & mask) {
-        if (vertex[at] == EMPTY) {
-            keys[at] = key;
-            vertex[at] = v;
-            return;
-        }
-        if (keys[at] == key) return;
-    }
-}
-
-uint32_t R3DSceneBuilder::KeyIndex::find(uint64_t key) const {
-    if (vertex.empty()) return EMPTY;
-    for (uint32_t at = uint32_t((key * 0x9E3779B97F4A7C15ull) >> 32) & mask;; at = (at + 1) & mask) {
-        if (vertex[at] == EMPTY) return EMPTY;
-        if (keys[at] == key) return vertex[at];
-    }
+    out.moving = motion_.link_polygons(out, viewport_instances_, keys_, [](const R3DVertex& v) {
+        return (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
+    }).visible;
 }
 
 void R3DSceneBuilder::viewport(uint32_t addr, int depth) {

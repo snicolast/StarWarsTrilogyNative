@@ -56,10 +56,11 @@ Endor, 10–12 for the second space stage and 13–14 for the duels.
 ## Motion Smooth
 
 The standalone game and the module use the pinned engine's
-`model3/motion/rigid_motion.h` for rigid scenery across detail changes and
-for the travel limit when a frame was skipped. SWT still tracks the camera,
-identifies rigid VROM nodes, pairs repeated models and handles native scenes.
-The standalone build reads `model3/kit.cmake`. The module requests `motion` in
+`model3/motion/vertex_motion.h` for rigid scenery and ordinary vertex pairs.
+SWT supplies contiguous polygon corners and counts only visible movement.
+It still tracks the camera, identifies rigid VROM nodes, pairs repeated
+models across viewports and handles native scenes. The standalone build
+reads `model3/kit.cmake`. The module requests `motion` in
 `src/engine/nico_game.cmake`. Both keep SWT's scene builder.
 
 ## The pieces
