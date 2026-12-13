@@ -172,7 +172,8 @@ set(NICO_KIT_BOARD_SOURCES
     ${NICO_ENGINE_DIR}/model3/board/eeprom.cpp
     ${NICO_ENGINE_DIR}/model3/board/disk_writer.cpp
     ${NICO_ENGINE_DIR}/model3/board/jtag.cpp
-    ${NICO_ENGINE_DIR}/model3/board/r3d_memory.cpp)
+    ${NICO_ENGINE_DIR}/model3/board/r3d_memory.cpp
+    ${NICO_ENGINE_DIR}/model3/board/scsi53c810.cpp)
 set(NICO_KIT_SOUND_SOURCES
     ${NICO_ENGINE_DIR}/model3/sound/audio_stream.cpp
     ${NICO_ENGINE_DIR}/model3/sound/scsp.cpp
