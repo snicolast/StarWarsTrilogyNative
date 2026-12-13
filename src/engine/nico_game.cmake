@@ -37,11 +37,10 @@ set(NICO_GAME_BOARD model3)
 set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp
     r3d_catalog.cpp native_images.cpp)
 
-# The game running inside the engine: the cabinet's game alone, on the
-# engine's Model 3 board and sound board (its kit: model3/board, model3/sound,
-# docs/MODEL3_BOARD.md), as the game's own program runs on them
-set(NICO_GAME_KIT board sound)
-# and this game's own part of them from src/: its part of the board
+# The module and standalone game share the board, sound and rigid scenery
+# motion from the pinned engine. SWT keeps its own scene builder.
+set(NICO_GAME_KIT board sound motion)
+# The game supplies its part of the board
 # (runtime.cpp), its drive board, its music board and its sound's touches.
 # The menus, the records, the telemetry and the guns' outputs of the PC
 # edition are not compiled: live_host.cpp stands for them
