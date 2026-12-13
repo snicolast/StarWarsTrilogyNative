@@ -543,6 +543,15 @@ public:
     void screen(uint64_t) override {
         bool boot_done = g_arcade_entry ? arcade_entry_frame() : (g_frame % 4 == 0 && boot_logo_up()) || g_frame > 3000;
         if (g_boot_skip && boot_done) {
+#ifdef NICO_IN_ENGINE
+            // The standalone menu requests PLAY at the logo. A phase selected
+            // in the editor takes the same route without showing the logo.
+            // debug_jump_frame clears the request on completion or timeout.
+            if (g_debug_jump >= 0 && !g_arcade_entry) {
+                g_arcade_entry = 1;
+                return;
+            }
+#endif
             set_unseen(false);   // the sound fades in from silence; real-time pacing starts from here
             printf("[boot] start screens skipped in %.1f s (frame %llu)\n",
                    double(GetTickCount64() - g_boot_ms) / 1000.0, (unsigned long long)g_frame);
