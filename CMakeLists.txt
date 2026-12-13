@@ -516,6 +516,15 @@ if(SWT_TESTS)
     add_executable(rom_zip_test tests/rom_zip_test.cpp src/runtime/rom_zip.cpp ${MINIZ_DIR}/miniz.c)
     add_executable(jtag_test tests/jtag_test.cpp ${NICO_ENGINE_DIR}/model3/board/jtag.cpp)
     add_executable(r3d_state_test tests/r3d_state_test.cpp)
+    # Build the same second pass as the module, with a synthetic Yavin scene.
+    add_executable(explosions_test tests/explosions_test.cpp
+        src/video/r3d_scene.cpp src/video/r3d_world.cpp src/video/r3d_screen.cpp
+        src/video/r3d_explosions.cpp src/video/r3d_catalog.cpp src/audio/explosion_sound.cpp
+        src/runtime/env_switches.cpp ${NICO_ENGINE_DIR}/model3/view_backs.cpp
+        ${NICO_ENGINE_DIR}/model3/sound/scsp.cpp)
+    target_include_directories(explosions_test PRIVATE src/engine ${NICO_ENGINE_DIR}/model3
+        ${NICO_ENGINE_DIR}/frame ${NICO_ENGINE_DIR}/api)
+    target_compile_definitions(explosions_test PRIVATE NICO_IN_ENGINE=1 NOMINMAX)
     add_executable(dogfight_test tests/dogfight_test.cpp src/dogfight/dogfight.cpp src/dogfight/dogfight_cockpit.cpp src/dogfight/dogfight_hud.cpp)
     set(MENU_MUSIC_TEST "")
     if(NOT APPLE)   # the Mac plays the menus' music with its own player
@@ -538,7 +547,7 @@ if(SWT_TESTS)
         target_link_libraries(telemetry_test PRIVATE ws2_32)
         target_link_libraries(gun_outputs_test PRIVATE ws2_32)
     endif()
-    foreach(t tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test ${MENU_MUSIC_TEST}
+    foreach(t tilegen_test options_test audio_stream_test rom_zip_test jtag_test r3d_state_test explosions_test ${MENU_MUSIC_TEST}
             achievements_csv_test disk_writer_test dogfight_test telemetry_test gun_outputs_test flight_bindings_test
             stick_shape_test)
         target_include_directories(${t} PRIVATE src/video src/common src/runtime src/audio src/ui ${NICO_KIT_INCLUDE} ${MINIZ_DIR})
@@ -560,6 +569,7 @@ if(SWT_TESTS)
     add_test(NAME rom_zip COMMAND rom_zip_test)
     add_test(NAME jtag COMMAND jtag_test)
     add_test(NAME r3d_state COMMAND r3d_state_test)
+    add_test(NAME explosions COMMAND explosions_test)
     add_test(NAME dogfight COMMAND dogfight_test)
     add_test(NAME achievements_csv COMMAND achievements_csv_test)
     add_test(NAME disk_writer COMMAND disk_writer_test)

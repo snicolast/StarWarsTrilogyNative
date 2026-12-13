@@ -91,6 +91,11 @@ builds as before.
   controls' names and `save/controls.ini` (`frame/settings.cpp`, for OPTIONS >
   CONTROLS > KEYS), as The Lost World does, so the engine is needed to build.
 - **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
+- **Live effects** run only on the main builder. `setup_builder` disables
+  them for snapshots and the second build that recovers culled faces.
+  `live_builder` enables them for the running game. The player's Explosions
+  switch still controls whether that builder advances or clears the effect.
+  `explosions_test` checks the second pass with a synthetic Yavin explosion.
 - **The checks** use a stand-in for the recompiled program. Linux and macOS
   copy `tests/no_rom` to `build/gen` to link the standalone executable. Windows
   builds the module and checks it exports `nico_game_entry` alone. Only the

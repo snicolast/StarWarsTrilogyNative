@@ -161,6 +161,9 @@ public:
     void set_view_wide(float f) { view_wide_ = f; }   // the 3D view's width over 4:3 (also where the game's culling is not widened)
     // Star Wars Trilogy, SKY: PROCEDURAL: Hoth's sky dome is not drawn (the procedural sky instead)
     void set_procedural_sky(bool on) { procedural_sky_ = on; }
+    // Only the main build advances particles, sound events and the model catalogue.
+    // Snapshots and the second build for culled faces keep their own vertex pairing.
+    void set_live_effects(bool on) { live_effects_ = on; }
     // --view-model (debugging aid): these models alone before the camera, in
     // place of the scene (yaw in degrees, NaN: turning; pitch in degrees)
     void set_view_models(std::vector<uint32_t> models, float yaw, float pitch) {
@@ -171,6 +174,7 @@ public:
     void set_native_images(NativeImages* images) { images_ = images; }
 
 private:
+    bool live_effects_ = true;
     float stage_ms_[4] = {};
     struct Mat {
         float m[16];   // column-major

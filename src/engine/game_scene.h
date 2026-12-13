@@ -2,7 +2,7 @@
 // builder has that another game's has not, and the other way round. The
 // engine's model3/ code calls each name (its model3/games/sr2/game_scene.h
 // says what each is for, until the API's own header does). Compiled by the
-// engine only (docs/NICOENGINE.md), never by the game's build.
+// engine and its adapter tests (docs/NICOENGINE.md).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -74,9 +74,10 @@ inline void setup_builder(R3DSceneBuilder& b) {
     // (Hoth's sky dome is left out for the engine's open sky only while the
     // game runs with its skies drawn anew: live_before_build)
     b.set_procedural_sky(false);
-    // (the remade explosions live from frame to frame: in a frame by itself the
-    // game's own are drawn; the running game swaps them in, live_game.cpp)
-    r3d_set_swt_explosions(false);
+    // The engine also calls this for snapshots and the two-sided build in
+    // view_find_backs. Only live_builder opts back into the simulation.
+    // Switching the effect off globally would erase the live particles.
+    b.set_live_effects(false);
     // A frame by itself: nothing is known of what the game was at. The game
     // that runs says it before each of its frames (live_game.h)
     r3d_set_swt_duel(false);

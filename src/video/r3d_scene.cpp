@@ -178,10 +178,10 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     }
     auto t3 = clock::now();
     link_previous(out);
-    r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
+    if (live_effects_) r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
     if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
-    if (r3d_catalog_on()) r3d_catalog_frame(state.frame);
+    if (live_effects_ && r3d_catalog_on()) r3d_catalog_frame(state.frame);
     stage_ms_[0] = ms(t0, t1), stage_ms_[1] = ms(t1, t2), stage_ms_[2] = ms(t2, t3), stage_ms_[3] = ms(t3, t4);
 }
 
@@ -1222,7 +1222,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
         in.path = path;
         in.start = start_addr;
         instances_.push_back(in);
-        if (r3d_catalog_on()) {
+        if (live_effects_ && r3d_catalog_on()) {
             uint32_t parents[4];
             R3DCatalogModel c;
             c.model = start_addr;
