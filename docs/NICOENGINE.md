@@ -41,7 +41,7 @@ EEPROM (kept apart from the game's own).
 | 2 | Scene | `src/video/r3d_scene.*`: `R3DSceneBuilder` with `build`, `set_vrom`, `instances()`, and `R3DViewport::build_index`, `shares_world`, `stars` |
 | 3 | Frame state | The engine's kit's `R3DFrameState` (`model3/board/r3d_memory.h`), which `src/video/r3d_state.h` includes with what the game adds (`R3DNativeScene` in `extra`, `native_scene`), and the game's snapshots |
 | 4 | Material traits | The builder's `R3D_*` vertex flags, which the engine's adapter turns into its materials; `game_scene.h`'s `traits`: what no shadow falls on (`R3D_NO_SHADOW`), what gives off light and casts none (`R3D_LUMINOUS`), and the Death Star's surface (`R3D_DEATH_STAR`: the engine's night side with its lights, `NICO_SURFACE_NIGHT_LIGHTS`, version 8). The world viewport's `depth_fade` (the trench) is the dark the engine fades the scenery into ahead; its `space`, the star field viewport's `stars` and the scene's `star_axes` are the engine's space (version 9). The explosions `r3d_explosions.cpp` draws (`R3D_EXPLOSION`) are the engine's particles of fire (`NICO_PARTICLE_FIRE`, version 10), swapped in by `live_before_build` while the player has Explosions on (`NicoHost::touches_on`). The scene's `glows` (the sabres, bolts and fireballs, `r3d_find_glows`) are the engine's light of what glows; `R3D_SAND` its sand and `R3D_VADER` its glossy black (version 11; `traits` reads the whole vertex: the helmet's page shines harder) |
-| 5 | Culled faces | Not kept by the builder: the engine's adapter finds them with a second build of the frame (`game_scene.h`, `KEEPS_BACKS`) |
+| 5 | Culled faces | The module keeps them during the main scene build and pairs them with visible faces for Motion Smooth. The standalone game discards them. |
 | 6 | Wide screen and HUD | The builder's `set_fov_widened`, `set_view_wide`, told before each frame (`live_before_build`); the HUD out to the sides while it looks like one, held for the phase (`hud_sides.h`: the game's bands, the right ends of the lower ones 24 rows lower, and the HUD's 3D the builder tags, the shield's ring lower; version 12) |
 | 7 | Packs and skies | No pack: the game's art is its menus' (Nico HD Packs), not read inside the engine. Its 2D skies are drawn anew (`game_scene.h`, `DRAWN_SKIES`, `setup_skies`: `sky_pack.h`'s procedural clouds, every one marked so in `tilegen.cpp`'s coordinates) while the player has Sky on Procedural (`live_skies`); then too the builder leaves Hoth's sky dome out (`live_before_build`) and `open_sky` gives the engine the colours of the open sky it draws in its place (version 13) |
 | 8 | Life | The table's `start`, `hold`, `shown`, `stop` (`live_game.cpp`) |
@@ -92,10 +92,13 @@ builds as before.
   CONTROLS > KEYS), as The Lost World does, so the engine is needed to build.
 - **A NicoEngine checkout instead**: `-DNICO_ENGINE_DIR=<the checkout>`.
 - **Live effects** run only on the main builder. `setup_builder` disables
-  them for snapshots and the second build that recovers culled faces.
+  them for snapshots.
   `live_builder` enables them for the running game. The player's Explosions
   switch still controls whether that builder advances or clears the effect.
-  `explosions_test` checks the second pass with a synthetic Yavin explosion.
+  The `explosions` test checks a synthetic Yavin explosion while snapshots
+  are built. The `scene_backs` test checks culled faces and their motion.
+  The `scene_motion` test checks a moving wall when the engine skips one
+  game frame. Only tracked scenery gets the extra tick of travel allowance.
 - **The checks** use a stand-in for the recompiled program. Linux and macOS
   copy `tests/no_rom` to `build/gen` to link the standalone executable. Windows
   builds the module and checks it exports `nico_game_entry` alone. Only the

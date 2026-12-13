@@ -25,10 +25,9 @@ constexpr const char* ID = "swt";
 constexpr const char* REPO = "StarWarsTrilogyNative";
 constexpr const char* EXE = "StarWarsTrilogy.exe";
 
-// This game's builder does not keep the polygons its back-face test leaves
-// out: the adapter finds them itself, with a second build of the frame (the
-// engine's model3/view_backs.h)
-constexpr bool KEEPS_BACKS = false;
+// Keep the culled faces for the editor and shadows in the same traversal
+// as the visible ones. A second scene build can cost a game tick in Yavin.
+constexpr bool KEEPS_BACKS = true;
 
 // How far its picture behind the 3D scrolls as the world's camera turns,
 // in pixels per radian (Frame::behind_turn): not known
@@ -37,7 +36,14 @@ constexpr float BEHIND_TURN = 0;
 // Whether its world viewport hangs from a node whose matrix is the camera
 // (the engine's model3/game_space.h): not known
 constexpr bool CAMERA_ROOT = false;
-inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
+inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInstance>>& instances, ViewBacks& out) {
+    out.vertices = s.backs;
+    for (size_t i = 0; i < s.viewports.size() && i < out.viewports.size(); i++)
+        out.viewports[i] = {s.viewports[i].back_first, s.viewports[i].back_count};
+    for (size_t k = 0; k < instances.size() && k < out.models.size(); k++)
+        for (size_t n = 0; n < instances[k].size() && n < out.models[k].size(); n++)
+            out.models[k][n] = {instances[k][n].back[0], instances[k][n].back[1]};
+}
 
 // What the builder marks that not every game has: what no shadow falls on.
 // What gives off light (laser bolts, blades, engines, fire) casts no sun
@@ -74,8 +80,8 @@ inline void setup_builder(R3DSceneBuilder& b) {
     // (Hoth's sky dome is left out for the engine's open sky only while the
     // game runs with its skies drawn anew: live_before_build)
     b.set_procedural_sky(false);
-    // The engine also calls this for snapshots and the two-sided build in
-    // view_find_backs. Only live_builder opts back into the simulation.
+    b.set_keep_backs(true);
+    // Snapshots also use this setup. Only live_builder runs the simulation.
     // Switching the effect off globally would erase the live particles.
     b.set_live_effects(false);
     // A frame by itself: nothing is known of what the game was at. The game

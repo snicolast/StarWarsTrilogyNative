@@ -83,6 +83,7 @@ struct R3DViewport {
     float spot_start = 0, spot_extent = 0;
     uint32_t opaque_first = 0, opaque_count = 0;
     uint32_t trans_first = 0, trans_count = 0;
+    uint32_t back_first = 0, back_count = 0;
     // Atmosphere: the viewport showing the game world gets its orientation
     // and a camera position tracked from the scenery (track_world)
     bool world = false;
@@ -103,6 +104,7 @@ struct R3DViewport {
 
 struct R3DScene {
     std::vector<R3DVertex> vertices;
+    std::vector<R3DVertex> backs;   // culled faces, only for NicoEngine
     std::vector<R3DViewport> viewports;   // sorted by priority, then list order
     uint64_t frame = 0;
     size_t polygons = 0;
@@ -162,8 +164,9 @@ public:
     // Star Wars Trilogy, SKY: PROCEDURAL: Hoth's sky dome is not drawn (the procedural sky instead)
     void set_procedural_sky(bool on) { procedural_sky_ = on; }
     // Only the main build advances particles, sound events and the model catalogue.
-    // Snapshots and the second build for culled faces keep their own vertex pairing.
+    // Snapshots keep their own vertex pairing.
     void set_live_effects(bool on) { live_effects_ = on; }
+    void set_keep_backs(bool on) { keep_backs_ = on; }
     // --view-model (debugging aid): these models alone before the camera, in
     // place of the scene (yaw in degrees, NaN: turning; pitch in degrees)
     void set_view_models(std::vector<uint32_t> models, float yaw, float pitch) {
@@ -175,6 +178,9 @@ public:
 
 private:
     bool live_effects_ = true;
+    bool keep_backs_ = false;
+    uint32_t back_base_ = 0;   // first culled vertex of the viewport being built
+    std::vector<uint64_t> back_keys_;
     float stage_ms_[4] = {};
     struct Mat {
         float m[16];   // column-major
@@ -201,7 +207,7 @@ private:
     void native_fixed(R3DScene& out);
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
-    void link_previous(R3DScene& out);
+    void link_previous(R3DScene& out, bool tracked);
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built
@@ -270,4 +276,5 @@ private:
     std::vector<R3DInstance> instances_;                         // viewport being built
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
+    uint64_t previous_frame_ = 0;
 };

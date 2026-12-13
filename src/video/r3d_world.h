@@ -27,6 +27,7 @@ struct R3DInstance {
     uint32_t path = 0;              // the same for every copy of the model in the viewport
     uint32_t start = 0;             // model address (where its polygons start)
     bool flat = false;              // its matrix flattens it onto a plane (rank 2): a shadow on the floor
+    uint32_t back[2] = {};          // same range in the viewport's culled faces
 };
 
 class R3DWorldTracker {
@@ -34,7 +35,8 @@ public:
     // Finds the viewport showing the game world among the instances drawn
     // this frame (one list per viewport, in build order), fills its world
     // fields and tags its vertices (R3D_WORLD, fade-in of appearing scenery)
-    void track(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out);
+    // Returns true if the scenery agrees on the camera motion from the previous frame.
+    bool track(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out);
 
 private:
     struct Placement {   // a model in view space: origin, then its x, y, z axes

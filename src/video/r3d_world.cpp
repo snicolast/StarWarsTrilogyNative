@@ -14,7 +14,7 @@
 // fixed world frame, for the atmosphere. The orientation shared by most
 // of the drawn polygons is the world's; the camera position follows from
 // how the scenery models moved relative to it since the previous frame.
-void R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out) {
+bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out) {
     auto same_axes = [](const float* a, const float* b) {
         for (int i = 0; i < 9; i++)
             if (std::fabs(a[i] - b[i]) > 0.01f) return false;
@@ -111,7 +111,7 @@ void R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     if (best < 0 || best_polygons < 300 || models < min_models) {
         tracking_ = false;
         scenery_prev_ = {};
-        return;
+        return false;
     }
     // World position of a point given in view space, with the given axes and camera
     auto to_world = [](const float* ax, const float* cam, const float* p, float* w) {
@@ -255,6 +255,7 @@ void R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
         uint32_t code = uint32_t(now.fade * 255.0f + 0.5f) << R3D_FADE_IN_SHIFT;
         for (uint32_t i = in.opaque[0]; i < in.opaque[1]; i++) out.vertices[view.opaque_first + i].flags |= code;
         for (uint32_t i = in.trans[0]; i < in.trans[1]; i++) out.vertices[view.trans_first + i].flags |= code;
+        for (uint32_t i = in.back[0]; i < in.back[1]; i++) out.backs[view.back_first + i].flags |= code;
     }
     // Keep the places not drawn this frame for a while
     for (auto& [model, list] : seen_)
@@ -321,12 +322,14 @@ void R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     v.scenery_far = far_;
     for (uint32_t i = v.opaque_first; i < v.opaque_first + v.opaque_count; i++) out.vertices[i].flags |= R3D_WORLD;
     for (uint32_t i = v.trans_first; i < v.trans_first + v.trans_count; i++) out.vertices[i].flags |= R3D_WORLD;
+    for (uint32_t i = v.back_first; i < v.back_first + v.back_count; i++) out.backs[i].flags |= R3D_WORLD;
     // Models not aligned with the scenery move on their own (dinosaurs, people,
     // vehicles): the rim light outlines them, never the scenery
     for (const R3DInstance& in : viewport_instances[best]) {
         if (same_axes(in.axes, axes)) continue;
         for (uint32_t i = in.opaque[0]; i < in.opaque[1]; i++) out.vertices[v.opaque_first + i].flags |= R3D_ACTOR;
         for (uint32_t i = in.trans[0]; i < in.trans[1]; i++) out.vertices[v.trans_first + i].flags |= R3D_ACTOR;
+        for (uint32_t i = in.back[0]; i < in.back[1]; i++) out.backs[v.back_first + i].flags |= R3D_ACTOR;
     }
     static const bool debug = swt_env_on("SWT_FOGDBG");   // debugging aid
     if (debug)
@@ -334,4 +337,5 @@ void R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
                "polygons %u grounds %zu appearing %zu\n",
                (unsigned long long)out.frame, camera_[0], camera_[1], camera_[2], ground_, camera_[1] - ground_, far_,
                agree, common, scenery_prev_.by_key.size(), best_polygons, heights.size(), appearing);
+    return continuous && agree >= 4 && agree * 3 >= common;
 }
