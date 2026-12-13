@@ -1,6 +1,4 @@
-// A synthetic Yavin sprite in the live scene, then NicoEngine's real second
-// build for culled faces. The empty board memory in that build is deliberate:
-// even a frame with no models used to wipe the live simulation and its sound.
+// Exercise NicoEngine's scene adapter with synthetic Real3D memory and a Yavin explosion.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,18 +7,121 @@
 #include "live_game.h"
 #include "explosion_sound.h"
 #include "native_images.h"
+#include "real3d_memory.h"
 
 // No cockpit images in this test.
 uint32_t NativeImages::add_file(const std::string&) { std::abort(); }
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); return 1; } } while (0)
 
-int main() {
+static int check_backs(bool translucent) {
+    auto memory = test_frame(MODEL, nullptr, translucent);
+    R3DSceneBuilder builder;
+    R3DScene scene;
+    builder.build(*memory.state(1), scene);
+    CHECK(scene.vertices.size() == 12 && scene.backs.empty());
+
+    game::setup_builder(builder);
+    ViewBacks backs;
+    R3DTextureRam ram;
+    std::vector<uint8_t> vrom;
+    auto build = [&](unsigned frame, float depth) {
+        memory.cullf(NODE_A + 4, depth);
+        memory.cullf(NODE_B + 4, depth);
+        auto state = memory.state(frame);
+        builder.build(*state, scene);
+        view_find_backs(*state, vrom, nullptr, ram, scene, builder.instances(), backs);
+    };
+    build(2, 20);
+    CHECK(!backs.builder);
+    CHECK(scene.vertices.size() == 12 && backs.vertices.size() == 6);
+    CHECK(backs.viewport(0).first == 0 && backs.viewport(0).count == 6);
+    CHECK(backs.model(0, 0)[0] == 0 && backs.model(0, 0)[1] == 3);
+    CHECK(backs.model(0, 1)[0] == 3 && backs.model(0, 1)[1] == 6);
+    CHECK(backs.vertices[0].nrm[2] == scene.vertices[0].nrm[2]);
+    CHECK(((backs.vertices[0].color >> 24) < 255) == translucent);
+
+    build(3, 19);
+    CHECK(scene.moving == 12 && backs.vertices.size() == 6);
+    for (const auto& x : backs.vertices) CHECK(x.pos[2] == -19 && x.prev[2] == -20);
+
+    // Turn each triangle towards the camera, then away again.
+    memory.poly(MODEL + 24, normal(-1.0f) | 0x02 | 0x04);
+    build(4, 18);
+    CHECK(scene.vertices.size() == 18 && backs.vertices.empty());
+    CHECK(backs.viewport(0).count == 0 && backs.model(0, 1)[1] == 0);
+    for (const auto& x : scene.vertices) CHECK(x.pos[2] == -18 && x.prev[2] == -19);
+    memory.poly(MODEL + 24, normal(1.0f) | 0x02 | 0x04);
+    build(5, 17);
+    CHECK(backs.vertices.size() == 6);
+    for (const auto& x : backs.vertices) CHECK(x.pos[2] == -17 && x.prev[2] == -18);
+    if (!translucent) {
+        // Texture alpha draws two passes but keeps just one hidden triangle.
+        memory.poly(MODEL + 29, 0x800000u | 0x400 | 1);
+        build(6, 16);
+        CHECK(backs.vertices.size() == 6);
+        memory.poly(MODEL + 24, normal(1.0f) | 0x10 | 0x02 | 0x04);
+        build(7, 15);
+        CHECK(backs.vertices.empty() && scene.vertices.size() == 24);
+        for (const auto& x : scene.vertices) CHECK(x.prev[2] == -16);
+    }
+    return 0;
+}
+
+static int check_wall() {
+    auto memory = test_frame();
+    // Eight aligned models of 40 polygons to establish a tracked world.
+    // The first quad extends eight units in depth along the camera path.
+    memory.poly(MODEL + 11, coord(8));
+    memory.poly(MODEL + 15, coord(8));
+    uint32_t words[42];
+    memcpy(words, memory.pages.at(0x9800)->data() + 4 * MODEL, sizeof(words));
+    for (unsigned i = 0; i < 20; ++i) {
+        if (i != 19) words[24] &= ~4u;
+        else words[24] |= 4;
+        for (unsigned j = 0; j < 42; ++j) memory.poly(MODEL + 42 * i + j, words[j]);
+    }
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    R3DScene scene;
+    auto build = [&](unsigned frame, float depth) {
+        for (unsigned i = 0; i < 8; ++i) {
+            const uint32_t node = 0x2000 + i * 0x20;
+            memory.cull(node, 0x11);
+            memory.cull(node + 3, 0x7fu << 12);
+            memory.cullf(node + 4, depth);
+            memory.cullf(node + 5, 4.0f * i);
+            memory.cull(node + 7, 0x01000000 | MODEL);
+            memory.cull(node + 8, i == 7 ? 0 : node + 0x20);
+        }
+        memory.cull(VIEWPORT + 2, 0x2000);
+        builder.build(*memory.state(frame), scene);
+    };
+    build(12008, 26);
+    build(12010, 20);
+    CHECK(scene.vertices.size() == 960 && scene.backs.size() == 480);
+    CHECK(scene.viewports[0].world && (scene.backs.back().flags & R3D_WORLD));
+    const auto &near_edge = scene.vertices[0], &far_edge = scene.vertices[1];
+    CHECK(near_edge.pos[2] == -20 && far_edge.pos[2] == -28);
+    CHECK(near_edge.prev[2] == -26 && far_edge.prev[2] == -34);
+    // One tick, a longer gap and a large cut keep the normal jump guard.
+    build(12011, 14);
+    CHECK(scene.vertices[0].prev[2] == -14);
+    build(12014, 9);
+    CHECK(scene.vertices[0].prev[2] == -9);
+    build(12016, 2);
+    CHECK(scene.vertices[0].prev[2] == -2);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
+    if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};
     R3DTextureRam ram;
     std::vector<uint8_t> vrom;
     ViewBacks backs;
-    R3DSceneBuilder live;
+    R3DSceneBuilder live, snapshot;
     TexturePack pack;
     game::setup_builder(live);
     game::live_builder(live, pack);
@@ -64,6 +165,10 @@ int main() {
         r3d_set_swt_explosions(true);
         r3d_swt_explosions(scene, models);
         view_find_backs(state, vrom, nullptr, ram, scene, models, backs);
+        // Building an unrelated snapshot must leave the live simulation intact.
+        R3DScene empty_snapshot;
+        game::setup_builder(snapshot);
+        snapshot.build(state, empty_snapshot);
         CHECK(explosion_sound_enabled());
         if (frame == 1) continue;
         CHECK(view.opaque_count == 3);   // the ship's fragment

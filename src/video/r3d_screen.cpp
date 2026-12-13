@@ -63,14 +63,27 @@ void r3d_share_world(R3DScene& out) {
     // (the star texture 0x0920xxxx: the Emperor's throne room, Vader's duel,
     // is thousands of luminous polygons in the lowest viewport too, and was
     // replaced by the procedural space)
+    // The editor can turn the camera around a model. Give its culled
+    // faces the same material as the ones drawn from the game's camera.
+    auto material = [&](const R3DViewport& v, bool trans, auto mark) {
+        const uint32_t first = trans ? v.trans_first : v.opaque_first;
+        const uint32_t count = trans ? v.trans_count : v.opaque_count;
+        for (uint32_t k = first; k < first + count; ++k) mark(out.vertices[k]);
+        for (uint32_t k = v.back_first; k < v.back_first + v.back_count; ++k) {
+            R3DVertex& x = out.backs[k];
+            bool see_through = (x.color >> 24) < 255;
+            if (trans ? see_through || (x.flags & R3D_TEX_ALPHA) : !see_through) mark(x);
+        }
+    };
     // The desert of the duel with Boba Fett (Tatooine): one 64x64 texture
     // drawn luminous and see-through, flat from near to far. Tagged so the
     // shader adds grains and wind ripples (SWT_PLAIN_SAND keeps it as it was)
     static const bool plain_sand = swt_env_on("SWT_PLAIN_SAND");
     if (!plain_sand)
         for (const R3DViewport& v : vps)
-            for (uint32_t k = v.trans_first; k < v.trans_first + v.trans_count; k++)
-                if (out.vertices[k].tex == 0x72620380u) out.vertices[k].flags |= R3D_SAND;
+            material(v, true, [](R3DVertex& x) {
+                if (x.tex == 0x72620380u) x.flags |= R3D_SAND;
+            });
     // Vader in his duel: the character pages of the duels (Luke's arms use
     // them too, but they are drawn over the world, priority 1) in the
     // world's viewports. The shader gives the black of the suit and helmet a
@@ -87,9 +100,9 @@ void r3d_share_world(R3DScene& out) {
         };
         for (const R3DViewport& v : vps) {
             if (v.priority != low) continue;
-            for (uint32_t k = v.opaque_first; k < v.opaque_first + v.opaque_count; k++)
-                if (vader(out.vertices[k].tex) && (out.vertices[k].flags & (R3D_TEXTURED | R3D_LUMINOUS)) == R3D_TEXTURED)
-                    out.vertices[k].flags |= R3D_VADER;
+            material(v, false, [&](R3DVertex& x) {
+                if (vader(x.tex) && (x.flags & (R3D_TEXTURED | R3D_LUMINOUS)) == R3D_TEXTURED) x.flags |= R3D_VADER;
+            });
         }
     }
     auto star = [&](uint32_t k) {
@@ -126,6 +139,7 @@ void r3d_share_world(R3DScene& out) {
         v.scenery_far = 1e6f;
         for (uint32_t k = v.opaque_first; k < v.opaque_first + v.opaque_count; k++) out.vertices[k].flags |= R3D_WORLD;
         for (uint32_t k = v.trans_first; k < v.trans_first + v.trans_count; k++) out.vertices[k].flags |= R3D_WORLD;
+        for (uint32_t k = v.back_first; k < v.back_first + v.back_count; k++) out.backs[k].flags |= R3D_WORLD;
     }
     const R3DViewport& wv = vps[w];
     auto close = [](float a, float b) { return std::fabs(a - b) <= 1e-3f * std::max(std::fabs(a), std::fabs(b)) + 1e-6f; };
@@ -146,6 +160,7 @@ void r3d_share_world(R3DScene& out) {
         }
         for (uint32_t k = v.opaque_first; k < v.opaque_first + v.opaque_count; k++) out.vertices[k].flags |= R3D_WORLD;
         for (uint32_t k = v.trans_first; k < v.trans_first + v.trans_count; k++) out.vertices[k].flags |= R3D_WORLD;
+        for (uint32_t k = v.back_first; k < v.back_first + v.back_count; k++) out.backs[k].flags |= R3D_WORLD;
     }
     // The Death Star (its textures, from F9 snapshots of Yavin) in the world
     // and the viewports sharing it. Only in Yavin (top state 2/3) and the last
@@ -174,13 +189,13 @@ void r3d_share_world(R3DScene& out) {
         world_vp->depth_fade = world_vp->scenery_far;
     for (const R3DViewport& v : vps) {
         if (!v.world && !v.shares_world) continue;
-        for (uint32_t k = v.opaque_first; k < v.opaque_first + v.opaque_count; k++) {
-            uint32_t t = out.vertices[k].tex;
+        material(v, false, [](R3DVertex& x) {
+            uint32_t t = x.tex;
             if (t == 0x06E00000u || t == 0x04A80200u || t == 0x04E00400u || t == 0x02740240u)
-                out.vertices[k].flags |= R3D_DEATH_STAR | R3D_NO_SHADOW;
+                x.flags |= R3D_DEATH_STAR | R3D_NO_SHADOW;
             else if (t == 0x06E00300u)   // the red planet of Yavin's opening: in fact a sphere just behind the fleet
-                out.vertices[k].flags |= R3D_NO_SHADOW;
-        }
+                x.flags |= R3D_NO_SHADOW;
+        });
     }
 }
 

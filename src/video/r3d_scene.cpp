@@ -96,6 +96,8 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     native_ = native_scene(state);
     out_ = &out;
     keys_.clear();
+    back_keys_.clear();
+    out.backs.clear();
     instance_count_.clear();
     node_key_ = 0;
     out.vertices.clear();
@@ -116,7 +118,7 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     auto t0 = clock::now();
     viewport(0x800000, 0);
     auto t1 = clock::now();
-    world_.track(viewport_instances_, out);
+    const bool tracked = world_.track(viewport_instances_, out);
     auto t2 = clock::now();
     // Draw order: priority 0..3, list order within a priority
     std::stable_sort(out.viewports.begin(), out.viewports.end(),
@@ -131,15 +133,16 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
         if (v.sun_intensity > 0 || v.ambient > 0 || v.build_index >= viewport_instances_.size()) continue;
         for (const R3DInstance& in : viewport_instances_[v.build_index]) {
             if (!in.flat) continue;
-            auto black = [&](uint32_t first, const uint32_t* range) {
+            auto black = [](std::vector<R3DVertex>& list, uint32_t first, const uint32_t* range) {
                 for (uint32_t i = range[0]; i < range[1]; i++) {
-                    R3DVertex& x = out.vertices[first + i];
+                    R3DVertex& x = list[first + i];
                     x.color &= 0xFF000000u;
                     x.flags &= ~R3D_SPECULAR;
                 }
             };
-            black(v.opaque_first, in.opaque);
-            black(v.trans_first, in.trans);
+            black(out.vertices, v.opaque_first, in.opaque);
+            black(out.vertices, v.trans_first, in.trans);
+            black(out.backs, v.back_first, in.back);
         }
     }
     r3d_share_world(out);
@@ -177,7 +180,12 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
         }
     }
     auto t3 = clock::now();
-    link_previous(out);
+#ifdef NICO_IN_ENGINE
+    link_previous(out, tracked);
+#else
+    (void)tracked;
+    link_previous(out, false);
+#endif
     if (live_effects_) r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
     if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
@@ -328,8 +336,17 @@ void R3DSceneBuilder::pair_copies() {
 // jumped too far (a camera cut, a reused model), are not interpolated.
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
-void R3DSceneBuilder::link_previous(R3DScene& out) {
+void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
+    // The engine can pick up the next frame two ticks later. A wall then
+    // travels twice as far. Testing that as one tick can freeze just its
+    // near edge. Only allow the extra step for continuously tracked scenery.
+    const bool two_ticks = tracked && out.frame - previous_frame_ == 2;
+    previous_frame_ = out.frame;
     out.moving = 0;
+    // A face can turn into view between frames. Pair both lists with the
+    // same instance keys, including the remapping of repeated models.
+    const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
+    keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
     auto& axes = axes_;
     auto& spinning = spinning_;
@@ -353,11 +370,11 @@ void R3DSceneBuilder::link_previous(R3DScene& out) {
     // with 40000 polygons), in an open-addressing table kept from frame to
     // frame (Lost World's: a new std::unordered_map each frame was most of
     // the preparation's time)
-    index_.reset(out.vertices.size() / 3 + 16);
+    index_.reset(total / 3 + 16);
     uint32_t last_hi = 0;
     bool last_spin = false, have_hi = false;
-    for (size_t i = 0; i < out.vertices.size(); i++) {
-        R3DVertex& v = out.vertices[i];
+    for (size_t i = 0; i < total; i++) {
+        R3DVertex& v = i < drawn ? out.vertices[i] : out.backs[i - drawn];
         memcpy(v.prev, v.pos, sizeof(v.pos));
         uint64_t key = keys_[i], poly = key & ~7ull;
         uint32_t corner = uint32_t(key & 7);
@@ -372,16 +389,18 @@ void R3DSceneBuilder::link_previous(R3DScene& out) {
         const float* p = prev_positions_[j].data();
         float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
         float limit = 0.25f * std::max(1.0f, std::fabs(v.pos[2]));
+        if (two_ticks && (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD) limit *= 2;
         if (dx * dx + dy * dy + dz * dz > limit * limit) continue;
         memcpy(v.prev, p, sizeof(v.prev));
-        out.moving += dx != 0 || dy != 0 || dz != 0;
+        if (i < drawn) out.moving += dx != 0 || dy != 0 || dz != 0;
     }
     std::swap(prev_index_, index_);
     // Only the positions are kept (a copy of every whole vertex was most of
     // the rest); the vectors keep their room
-    prev_positions_.resize(out.vertices.size());
-    for (size_t i = 0; i < out.vertices.size(); i++) memcpy(prev_positions_[i].data(), out.vertices[i].pos, 12);
-    prev_keys_.assign(keys_.begin(), keys_.end());
+    prev_positions_.resize(total);
+    for (size_t i = 0; i < drawn; i++) memcpy(prev_positions_[i].data(), out.vertices[i].pos, 12);
+    for (size_t i = 0; i < out.backs.size(); i++) memcpy(prev_positions_[drawn + i].data(), out.backs[i].pos, 12);
+    prev_keys_.swap(keys_);
 }
 
 void R3DSceneBuilder::KeyIndex::reset(size_t count) {
@@ -548,6 +567,7 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         opaque_keys_.clear();
         trans_keys_.clear();
         viewport_key_ = addr;
+        v.back_first = back_base_ = uint32_t(out_->backs.size());
         instances_.clear();
         bool own = native_ || !view_models_.empty();   // the PC's own scene in place of the game's (the stars stay)
         bool first_full = !view_drawn_ && v.priority < 3 && v.w >= 495 && v.h >= 380;
@@ -570,6 +590,7 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         v.trans_count = uint32_t(trans_.size());
         verts.insert(verts.end(), trans_.begin(), trans_.end());
         keys_.insert(keys_.end(), trans_keys_.begin(), trans_keys_.end());
+        v.back_count = uint32_t(out_->backs.size()) - v.back_first;
         out_->viewports.push_back(v);
     }
 
@@ -1039,6 +1060,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
     uint64_t instance = uint64_t(instance_key(addr)) << 32;
     uint32_t drawn = 0;
     const uint32_t start_addr = addr;
+    const uint32_t back_from = uint32_t(out_->backs.size()) - back_base_;
     uint32_t opaque_from = uint32_t(opaque_.size()), trans_from = uint32_t(trans_.size());
 
     for (int guard = 0; guard < 65536; guard++) {
@@ -1177,7 +1199,9 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
                 };
                 auto emit = [&](R3DVertex* q) {
                     if (!translucent) emit_to(opaque_, opaque_keys_, q, poly_key);
-                    if (translucent || tex_alpha) emit_to(trans_, trans_keys_, q, poly_key | (1ull << 31));
+                    // Both passes of a texture-alpha face share its single culled history.
+                    if (translucent || tex_alpha)
+                        emit_to(trans_, trans_keys_, q, translucent || !keep_backs_ ? poly_key | (1ull << 31) : poly_key);
                 };
                 // SWT_HIDE_TEX=a,b,... (debugging aid): polygons with those texture
                 // words (as out/scene.txt and the F9 .txt print them) are not drawn
@@ -1195,10 +1219,12 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
                 }();
                 if (!hide_tex.empty() && std::find(hide_tex.begin(), hide_tex.end(), tex) != hide_tex.end()) {
                 } else if (facing <= 0) emit(out);
-                else if (double_sided) {
+                else if (double_sided || keep_backs_) {
                     for (int i = 0; i < nverts; i++)
                         for (int k = 0; k < 3; k++) out[i].nrm[k] = -out[i].nrm[k];
-                    emit(out);
+                    if (double_sided) emit(out);
+                    // Keep a texture-alpha face once, even if drawn in two passes.
+                    else emit_to(out_->backs, back_keys_, out, translucent ? poly_key | (1ull << 31) : poly_key);
                 }
             }
         }
@@ -1221,6 +1247,8 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
         in.flat = size > 0 && std::fabs(det) < 1e-3f * size;
         in.path = path;
         in.start = start_addr;
+        in.back[0] = back_from;
+        in.back[1] = uint32_t(out_->backs.size()) - back_base_;
         instances_.push_back(in);
         if (live_effects_ && r3d_catalog_on()) {
             uint32_t parents[4];
