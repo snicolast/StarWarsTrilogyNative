@@ -34,11 +34,15 @@ Lost World port (Model 3 Step 1.5); this file lists what changed for Step 2.1.
   tilegen), `0xC2000000` (x97), `0xFE100000`, `0xFE140000`, `0x88000000`,
   `0x90000000`, `0x94000000`, `0x98000000` (Real3D).
 - The game hooks (the sight and lever widened for widescreen, scores and phase
-  results for the achievements) are listed with their addresses at the top of
-  `tools/recomp.py`; the runtime side is in `src/runtime/aim_hooks.cpp` and
+  results for the achievements) are listed with their addresses in
+  `tools/model3_game.py`; the runtime side is in `src/runtime/aim_hooks.cpp` and
   `stats.cpp`. The vblank wait loops are not hooked yet (`IDLE_LOOPS`).
 
 ## Pipeline
+
+`romtool.py`, `analyze.py` and `recomp.py` are NicoEngine's (its
+`tools/model3/`, the same for every Model 3 game), run with this game's
+`tools/model3_game.py` (docs/NICOENGINE.md, "The recompiler is the engine's").
 
 ```
 swtrilgy.zip ──romtool.py──▶ data/*.bin   (StarWarsTrilogy.exe also reads the zip directly: rom_zip.cpp)

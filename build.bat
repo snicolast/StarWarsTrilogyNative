@@ -16,6 +16,10 @@ if "%ZIP%"=="" set ZIP=%~dp0swtrilgy.zip
 
 rem Python 3.10 or later, checked: "python" in PATH can be an older one (issue #51)
 call tools\find_python.bat || goto no_python
+rem SDL3, miniz, the HD pack and NicoEngine: downloaded once into third_party\downloads.
+rem First: the ROM tools and the recompiler below are NicoEngine's (tools\nico_tools.py
+rem reads them from its archive), and CMake builds from the same copies after them
+call tools\get_deps.bat || goto fail
 rem drive_program.bin too: data\ from an older build.bat can lack it (a set without
 rem epr-21119), and the game then stops at FAILED FEEDBACK LEVER INITIALIZE
 if exist data\crom.bin if exist data\drive_program.bin goto rom_ok
@@ -38,9 +42,6 @@ if not defined NGX_OK (
     echo [3/5] Downloading the NVIDIA DLSS SDK ^(optional: only for DLAA on NVIDIA RTX^)
     call tools\get_dlss.bat || echo The DLSS SDK could not be downloaded: building without DLAA ^(MSAA works the same^).
 )
-rem SDL3 and miniz: downloaded once into third_party\downloads, CMake builds from there
-call tools\get_deps.bat || goto fail
-
 rem Visual Studio 2022 or later (Build Tools or any edition) with the C++ tools and
 rem its CMake, and a Windows SDK
 call tools\find_vs.bat

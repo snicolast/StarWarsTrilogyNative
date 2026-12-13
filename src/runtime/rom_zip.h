@@ -1,5 +1,6 @@
 // Reads Star Wars Trilogy's memory regions straight from the original
-// swtrilgy.zip (MAME/Supermodel set), as tools/romtool.py does for data/:
+// swtrilgy.zip (MAME/Supermodel set), as tools/romtool.py does for data/
+// (NicoEngine's, with the table of tools/model3_game.py):
 // each chip is found by its CRC, so the names inside the zip do not matter.
 #pragma once
 #include <cstdint>

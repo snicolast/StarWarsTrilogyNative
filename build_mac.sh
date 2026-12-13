@@ -15,6 +15,12 @@ xcrun --find clang++ >/dev/null 2>&1 || fail "The C++ tools are missing: run  xc
 command -v python3 >/dev/null 2>&1 || fail "Python 3 not found: install it with  brew install python  (or from python.org)."
 
 ZIP=${1:-$SWT_ROM_ZIP}
+# SDL3, miniz, the HD pack and NicoEngine, downloaded once into third_party/downloads.
+# First: the ROM tools and the recompiler below are NicoEngine's
+# (tools/nico_tools.py reads them from its archive), and CMake builds from
+# the same copies after them
+sh tools/get_deps.sh
+
 if [ -z "$ZIP" ]; then
     for z in swtrilgy.zip roms/swtrilgy.zip; do
         [ -f "$z" ] && ZIP=$z && break
