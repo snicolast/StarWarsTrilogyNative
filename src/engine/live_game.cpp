@@ -305,7 +305,6 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
     b.set_procedural_sky(g_sky != 0);
 }
 void live_after_build(const R3DScene&) {}
-void live_builder(R3DSceneBuilder&, TexturePack&) {}
 bool live_skies() { return g_sky != 0; }
 std::vector<nico::WorldObject> live_objects() { return {}; }
 std::string live_report(const std::vector<uint32_t>&) { return {}; }
