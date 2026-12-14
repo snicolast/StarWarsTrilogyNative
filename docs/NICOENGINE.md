@@ -62,6 +62,13 @@ identifies rigid VROM nodes, pairs repeated models and handles native scenes.
 The standalone build reads `model3/kit.cmake`. The module requests `motion` in
 `src/engine/nico_game.cmake`. Both keep SWT's scene builder.
 
+Since NicoEngine 6a291b6 (#196) the pin also brings the engine renderer's
+optional vertex upload reuse (`NICO_R3D_REUSE_UPLOADS`). It does not reach
+`StarWarsTrilogy.exe`, which still draws with its own renderer, and
+`nico_swt.dll` leaves it to the engine that hosts it, which keeps it off
+unless started with `NICO_R3D_REUSE_UPLOADS=1`. SWT's builder reads every
+model directly: it does not use the engine's Real3D mesh cache.
+
 ## The pieces
 
 | # | Piece | This game |
