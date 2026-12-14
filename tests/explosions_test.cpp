@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "game_scene.h"
 #include "live_game.h"
@@ -174,7 +175,63 @@ static int check_floor(bool module) {
     return 0;
 }
 
+// Two copies trade places in the list and each shifts one unit to the right.
+// Reassign the hidden triangles along with the visible quads.
+static int check_copies(bool keep_backs) {
+    auto memory = test_frame();
+    R3DSceneBuilder builder;
+    builder.set_keep_backs(keep_backs);
+    builder.set_live_effects(false);
+    R3DScene scene;
+    builder.build(*memory.state(1), scene);
+    memory.cullf(NODE_A + 5, 7);
+    memory.cullf(NODE_B + 5, 1);
+    builder.build(*memory.state(2), scene);
+    CHECK(scene.vertices.size() == 12 && scene.backs.size() == (keep_backs ? 6u : 0u));
+    CHECK(scene.moving == 12);
+    for (const auto* list : {&scene.vertices, &scene.backs})
+        for (const auto& v : *list) CHECK(v.prev[0] == v.pos[0] - 1);
+
+    // An empty scene breaks history, even if the same two models return.
+    R3DFrameState empty{};
+    empty.frame = 3;
+    builder.build(empty, scene);
+    CHECK(!scene.moving && scene.vertices.empty() && scene.backs.empty());
+    memory.cullf(NODE_B + 5, 2);
+    builder.build(*memory.state(4), scene);
+    CHECK(!scene.moving && scene.vertices.size() == 12);
+    return 0;
+}
+
+// A native scene supplies its own model transforms in a full-size viewport.
+static int check_native() {
+    auto memory = test_frame();
+    memory.cull(VIEWPORT, 1u << 3);   // priority 1, after the star field
+    R3DSceneBuilder builder;
+    builder.set_live_effects(false);
+    R3DScene scene;
+    auto build = [&](unsigned frame, float depth) {
+        auto state = memory.state(frame);
+        auto native = std::make_shared<R3DNativeScene>();
+        auto& item = native->items.emplace_back();
+        item.key = 7;
+        item.count = 1;
+        item.models[0] = MODEL;
+        item.m[2] = item.m[4] = item.m[9] = item.m[15] = 1;
+        item.m[14] = depth;
+        state->extra = native;
+        builder.build(*state, scene);
+    };
+    build(1, 20);
+    build(2, 19);
+    CHECK(scene.vertices.size() == 6 && scene.moving == 6);
+    for (const auto& v : scene.vertices) CHECK(v.pos[2] == -19 && v.prev[2] == -20);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--copies")) return check_copies(false) || check_copies(true);
+    if (argc == 2 && !strcmp(argv[1], "--native")) return check_native();
     if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);
     if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);

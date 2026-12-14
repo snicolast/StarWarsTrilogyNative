@@ -3,7 +3,6 @@
 // down -Z, Y up), grouped by viewport and pass. See docs/real3d_spec.md
 // sections 2-5.
 #pragma once
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
@@ -12,7 +11,7 @@
 
 #include "r3d_state.h"
 #include "r3d_world.h"
-#include "rigid_motion.h"
+#include "vertex_motion.h"
 
 class NativeImages;
 
@@ -209,7 +208,7 @@ private:
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);
-    model3_motion::RigidMotion motion_;
+    model3_motion::VertexMotion motion_;
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built
@@ -226,32 +225,16 @@ private:
     // Interpolation: every vertex gets a key (scene path + model instance +
     // polygon + corner) to find where it was in the previous frame
     std::vector<uint64_t> keys_, opaque_keys_, trans_keys_;
-    // Polygon key (corner bits clear) -> its first vertex: an open-addressing
-    // table kept from frame to frame (from Lost World)
-    struct KeyIndex {
-        static constexpr uint32_t EMPTY = ~0u;
-        std::vector<uint64_t> keys;
-        std::vector<uint32_t> vertex;   // EMPTY: free slot
-        uint32_t mask = 0;
-        void reset(size_t count);   // empty, with room for `count` keys
-        void insert(uint64_t key, uint32_t v);   // the first vertex with a key stays
-        uint32_t find(uint64_t key) const;       // EMPTY if absent
-    };
-    KeyIndex index_, prev_index_;                        // this frame's, the previous frame's
-    std::vector<uint64_t> prev_keys_;                    // the previous frame's vertex keys
-    std::vector<std::array<float, 3>> prev_positions_;   // the previous frame's vertices
     struct PrevInstance {
         uint32_t key, path, start;
         float origin[3];
     };
     std::vector<PrevInstance> prev_instances_;   // for pairing identical copies by place
     void pair_copies();
-    // pair_copies' and link_previous' tables, kept from frame to frame (cleared, their buckets stay)
+    // pair_copies' tables, kept from frame to frame (cleared, their buckets stay)
     std::unordered_map<uint32_t, std::vector<R3DInstance*>> copies_now_;
     std::unordered_map<uint32_t, std::vector<const PrevInstance*>> copies_before_;
     std::unordered_map<uint32_t, uint32_t> rekey_;
-    std::unordered_map<uint32_t, std::array<float, 9>> prev_axes_, axes_;   // model instance -> its axes last frame, this frame
-    std::unordered_set<uint32_t> spinning_;   // instances that turned a lot since the previous frame
     std::unordered_map<uint32_t, uint32_t> instance_count_;
     uint32_t node_key_ = 0, viewport_key_ = 0;
     std::vector<uint32_t> node_stack_;   // the nodes above the one being walked (model catalogue, r3d_catalog.h)
