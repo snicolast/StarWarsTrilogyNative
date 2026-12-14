@@ -37,8 +37,8 @@ set(NICO_GAME_BOARD model3)
 set(NICO_GAME_ADAPTER_SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp
     r3d_catalog.cpp native_images.cpp)
 
-# The module and standalone game share board, sound and Motion Smooth
-# from the pinned engine. SWT keeps its own scene builder.
+# The module and standalone game share the board, sound and rigid scenery
+# motion from the pinned engine. SWT keeps its own scene builder.
 set(NICO_GAME_KIT board sound motion)
 # The game supplies its part of the board
 # (runtime.cpp), its drive board, its music board and its sound's touches.

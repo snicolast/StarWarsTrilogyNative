@@ -162,8 +162,8 @@ endif()
 message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
 # Use the pinned kit's source and include lists for the standalone build.
 # The module selects the same board, sound and motion in nico_game.cmake.
-if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/motion/vertex_motion.h")
-    message(FATAL_ERROR "NicoEngine at ${NICO_ENGINE_DIR} needs Model 3 polygon motion (tools/pin_engine.py)")
+if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/motion/rigid_motion.h")
+    message(FATAL_ERROR "NicoEngine at ${NICO_ENGINE_DIR} needs the Model 3 motion kit (tools/pin_engine.py)")
 endif()
 include("${NICO_ENGINE_DIR}/model3/kit.cmake")
 if(UNIX)
