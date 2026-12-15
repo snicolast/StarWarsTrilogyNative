@@ -70,15 +70,31 @@ optional vertex upload reuse (`NICO_R3D_REUSE_UPLOADS`). It does not reach
 unless started with `NICO_R3D_REUSE_UPLOADS=1`. SWT's builder reads every
 model directly: it does not use the engine's Real3D mesh cache.
 
-SWT pins NicoEngine 90f7aca (#214), the same commit as TLW and LAM. That
-commit adds an optional triangle index to `VertexMotion::link_vertices`
-(`prefer_triangle_index()`, `NICO_R3D_MOTION_TRIANGLES`) and stage
-timings to the scene kit's profiler. SWT does not use either. Its builder
-calls `link_polygons`, which still indexes the first corner of each
-polygon, so SWT does not call `prefer_triangle_index()`, and
-`NICO_R3D_MOTION_TRIANGLES` has no effect on either SWT build. SWT does not
-build with the scene kit (`NICO_GAME_KIT board sound motion`), so the
-`NICO_R3D_PROFILE` scene rows and their stage columns do not apply to it.
+SWT pins NicoEngine `62780da` (#221). Both builds still call
+`VertexMotion::link_polygons`, which indexes the first corner of each
+polygon. The kit's triangle index and triple linking only apply to
+`link_vertices`. Neither `NICO_R3D_MOTION_TRIANGLES` nor
+`NICO_R3D_LINK_TRIPLES` changes SWT. Its copy matching also carries VROM
+models across viewport changes on Hoth and deliberately excludes polygon
+RAM from that recovery. SWT keeps that matcher and its world tracker.
+
+### Direct opaque output (opt-in)
+
+Set `NICO_R3D_DIRECT_EMIT=1` before starting the game or the host to try
+the engine's `model3/scene/viewport_pass.h` in SWT's own scene builder.
+Clear it or set it to `0` to restore staged output. Only the exact value
+`1` enables it. Each builder reads it once at construction.
+
+In direct mode the walker writes opaque vertices and their keys into
+the final buffers. Instance ranges are made relative to their viewport
+before world tracking. Translucent faces still follow the opaque pass.
+The module already writes hidden faces directly and their ranges stay
+relative to the viewport's first hidden vertex. The model viewer keeps
+staging so that centring its models cannot move an earlier viewport.
+
+The game still builds its own scene (`NICO_GAME_KIT board sound motion`).
+Use `SWT_FRAMELOG` for standalone timings. The kit builder's
+`NICO_R3D_PROFILE` rows do not apply here.
 
 ## The pieces
 
@@ -144,6 +160,8 @@ builds as before.
   switch still controls whether that builder advances or clears the effect.
   The `explosions` test checks a synthetic Yavin explosion while snapshots
   are built. The `scene_backs` test checks culled faces and their motion.
+  The `scene_output` test compares both output paths across two viewports,
+  including texture alpha, hidden faces, model viewing and motion history.
   The `scene_motion` test checks a moving wall when the engine skips one
   game frame. Only tracked scenery gets the extra tick of travel allowance.
 - **The checks** use a stand-in for the recompiled program. Linux and macOS

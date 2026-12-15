@@ -1,4 +1,5 @@
 #include "r3d_scene.h"
+#include "scene/viewport_pass.h"
 
 #include <chrono>
 
@@ -67,6 +68,8 @@ inline float vertex_normal(uint32_t w) {   // signed byte in bits 0-7
 
 }  // namespace
 
+R3DSceneBuilder::R3DSceneBuilder() : direct_emit_(model3_mesh::direct_emit_enabled()) {}
+
 R3DSceneBuilder::Mat R3DSceneBuilder::matrix(uint32_t index) const {
     // 12 floats: translation, then rows 0..2 (spec 4.1)
     float f[12];
@@ -95,12 +98,16 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     rd_.reset(state);
     native_ = native_scene(state);
     out_ = &out;
+    out.vertices.clear();
+    // A fresh output may have no capacity yet. Last frame's keys still
+    // include the hidden faces appended by link_previous.
+    if (direct_emit_ && keys_.size() > back_keys_.size())
+        out.vertices.reserve(keys_.size() - back_keys_.size());
     keys_.clear();
     back_keys_.clear();
     out.backs.clear();
     instance_count_.clear();
     node_key_ = 0;
-    out.vertices.clear();
     out.viewports.clear();
     out.glows.clear();
     out.casters.reset();
@@ -477,9 +484,13 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         coord_sys_ = base;
         coord_sys_.m[12] = coord_sys_.m[13] = coord_sys_.m[14] = 0;
 
-        opaque_.clear();
+        // The model viewer recentres *all* of opaque_ around its models.
+        // Keep earlier viewports out of that buffer when viewing a model.
+        auto& verts = out_->vertices;
+        model3_mesh::ViewportPass<R3DVertex> solid{
+            opaque_, opaque_keys_, verts, keys_, direct_emit_ && view_models_.empty()};
+        v.opaque_first = solid.begin();
         trans_.clear();
-        opaque_keys_.clear();
         trans_keys_.clear();
         viewport_key_ = addr;
         v.back_first = back_base_ = uint32_t(out_->backs.size());
@@ -492,15 +503,13 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
             v.sun_intensity *= native_->sun;
         }
         else if (first_full) view_models(v);
+        v.opaque_count = solid.finish(v.opaque_first);
+        // Back ranges are already relative to back_base_ in model().
+        if (solid.direct) model3_mesh::localize_ranges(instances_, v.opaque_first, 0);
         v.build_index = uint32_t(viewport_instances_.size());
         viewport_instances_.push_back(std::move(instances_));
         instances_.clear();
 
-        auto& verts = out_->vertices;
-        v.opaque_first = uint32_t(verts.size());
-        v.opaque_count = uint32_t(opaque_.size());
-        verts.insert(verts.end(), opaque_.begin(), opaque_.end());
-        keys_.insert(keys_.end(), opaque_keys_.begin(), opaque_keys_.end());
         v.trans_first = uint32_t(verts.size());
         v.trans_count = uint32_t(trans_.size());
         verts.insert(verts.end(), trans_.begin(), trans_.end());

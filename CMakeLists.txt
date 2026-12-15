@@ -165,6 +165,9 @@ message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
 if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/motion/vertex_motion.h")
     message(FATAL_ERROR "NicoEngine at ${NICO_ENGINE_DIR} needs the Model 3 motion kit (tools/pin_engine.py)")
 endif()
+if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/scene/viewport_pass.h")
+    message(FATAL_ERROR "NicoEngine needs model3/scene/viewport_pass.h (use the pinned engine or a newer checkout)")
+endif()
 include("${NICO_ENGINE_DIR}/model3/kit.cmake")
 if(UNIX)
     # Linux and macOS share the SDL output in PLATFORM_SOURCES.
@@ -397,6 +400,7 @@ target_include_directories(StarWarsTrilogy PRIVATE
     ${SHADER_OUT}
     ${NICO_ENGINE_DIR}/frame   # settings.h, controls.h (key_bindings.h)
     ${NICO_KIT_INCLUDE}
+    ${NICO_ENGINE_DIR}/model3   # scene/viewport_pass.h, without the kit builder
     src/runtime
     src/video
     ${GEN_DIR}
@@ -569,6 +573,7 @@ if(SWT_TESTS)
     add_test(NAME explosions COMMAND explosions_test)
     add_test(NAME scene_backs COMMAND explosions_test --backs)
     add_test(NAME scene_copies COMMAND explosions_test --copies)
+    add_test(NAME scene_output COMMAND explosions_test --output)
     add_test(NAME scene_native COMMAND explosions_test --native)
     add_test(NAME scene_motion COMMAND explosions_test --wall)
     add_test(NAME scene_floor COMMAND explosions_test --floor)

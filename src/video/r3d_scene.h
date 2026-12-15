@@ -145,6 +145,8 @@ struct R3DScene {
 
 class R3DSceneBuilder {
 public:
+    R3DSceneBuilder();
+    bool direct_emit() const { return direct_emit_; }
     void set_vrom(const uint8_t* data, size_t size) {
         vrom_ = data;
         vrom_words_ = size / 4;
@@ -210,6 +212,7 @@ private:
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);
     model3_motion::VertexMotion motion_;
+    bool direct_emit_;
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built
