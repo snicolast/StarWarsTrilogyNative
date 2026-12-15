@@ -451,7 +451,11 @@ elseif(UNIX)
         "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${MAC_DIR}/compat.h\">")
     target_link_libraries(StarWarsTrilogy PRIVATE SDL3::SDL3-static freetype ${CMAKE_DL_LIBS} pthread)
 else()
-    target_compile_definitions(StarWarsTrilogy PRIVATE VK_USE_PLATFORM_WIN32_KHR)
+    # NOMINMAX for every file, as the module (nico_game_module.cmake): MSVC's
+    # windows.h, which runtime.h includes, otherwise defines min and max as
+    # macros that break std::max in the engine's headers (model3/motion).
+    # Empty, so the files that #define it themselves redefine it identically.
+    target_compile_definitions(StarWarsTrilogy PRIVATE VK_USE_PLATFORM_WIN32_KHR NOMINMAX=)
     target_link_libraries(StarWarsTrilogy PRIVATE SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs mfplat mfuuid gdi32 dwmapi shell32 ws2_32
         ${DLSS_LIB})
 endif()
