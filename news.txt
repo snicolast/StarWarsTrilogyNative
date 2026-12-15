@@ -11,6 +11,10 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[41] 2026-12-15
+- Motion Smooth now uses NicoEngine to match polygons from one frame to the next
+- Fixed an error that could stop build.bat from compiling the game with Visual Studio
+
 [40] 2026-12-14
 - MOTION: SMOOTH in the Yavin trench: the floor no longer jumps as its panels change detail in the distance, and the near and far edges of the walls now move together, also when a frame is skipped
 - Motion Smooth now takes the scenery's movement from NicoEngine's shared code, the same as The Lost World
