@@ -70,6 +70,16 @@ optional vertex upload reuse (`NICO_R3D_REUSE_UPLOADS`). It does not reach
 unless started with `NICO_R3D_REUSE_UPLOADS=1`. SWT's builder reads every
 model directly: it does not use the engine's Real3D mesh cache.
 
+SWT pins NicoEngine 90f7aca (#214), the same commit as TLW and LAM. That
+commit adds an optional triangle index to `VertexMotion::link_vertices`
+(`prefer_triangle_index()`, `NICO_R3D_MOTION_TRIANGLES`) and stage
+timings to the scene kit's profiler. SWT does not use either. Its builder
+calls `link_polygons`, which still indexes the first corner of each
+polygon, so SWT does not call `prefer_triangle_index()`, and
+`NICO_R3D_MOTION_TRIANGLES` has no effect on either SWT build. SWT does not
+build with the scene kit (`NICO_GAME_KIT board sound motion`), so the
+`NICO_R3D_PROFILE` scene rows and their stage columns do not apply to it.
+
 ## The pieces
 
 | # | Piece | This game |
