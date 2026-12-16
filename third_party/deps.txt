@@ -9,4 +9,4 @@
 SDL3  SDL3-3.4.18.tar.gz  https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz  9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 miniz miniz-3.0.2.zip     https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip            ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5
 HDPack nicoswt-a839d3e.zip https://github.com/snicolast/nicohdpacks/releases/download/nicoswt-a839d3e/nicoswt.zip 76dffaa87df0dc13bb009e9cc293b8226f1951b88c921b5e79c9cfbabd202971
-NicoEngine NicoEngine-90f7aca63fb27b427993db9495d0c1e7db0bcedd.zip https://github.com/snicolast/NicoEngine/archive/90f7aca63fb27b427993db9495d0c1e7db0bcedd.zip 2cc0d7088f91ca37977366d891241e8c04805fc9dee9253b966975a650bfe40d
+NicoEngine NicoEngine-62780dae7163b8702e83add9ff1fe9e443b3861e.zip https://github.com/snicolast/NicoEngine/archive/62780dae7163b8702e83add9ff1fe9e443b3861e.zip be3124a5929d4fe70107a3c984d784d11d24033d03916ad10a109b2a5173d480

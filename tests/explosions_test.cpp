@@ -229,7 +229,83 @@ static int check_native() {
     return 0;
 }
 
+// Build the same two viewports in both modes. The second starts after
+// the first one's translucent pass, but instance ranges are local to it.
+static int check_output(bool backs, bool viewer) {
+    auto mode = [](const char* value) {
+#ifdef _WIN32
+        return _putenv_s("NICO_R3D_DIRECT_EMIT", value);
+#else
+        return *value ? setenv("NICO_R3D_DIRECT_EMIT", value, 1) : unsetenv("NICO_R3D_DIRECT_EMIT");
+#endif
+    };
+    CHECK(!mode("") && !R3DSceneBuilder().direct_emit());
+    CHECK(!mode("invalid") && !R3DSceneBuilder().direct_emit());
+    CHECK(!mode("0"));
+    R3DSceneBuilder reference;
+    CHECK(!mode("1"));
+    R3DSceneBuilder direct;
+    CHECK(!mode(""));
+    CHECK(!reference.direct_emit() && direct.direct_emit());
+    for (auto* b : {&reference, &direct}) {
+        b->set_keep_backs(backs);
+        b->set_live_effects(false);
+        if (viewer) b->set_view_models({MODEL}, 0, 0);
+    }
+
+    auto memory = test_frame();
+    constexpr uint32_t second = VIEWPORT + 0x80;
+    auto original = memory.state(0);
+    R3DStateReader reader;
+    reader.reset(*original);
+    for (uint32_t i = 0; i < 0x26; ++i) memory.cull(second + i, reader.cull(VIEWPORT + i));
+    memory.cull(VIEWPORT + 1, second);
+    memory.cull(second, 1u << 3);
+    auto same = [](const std::vector<R3DVertex>& a, const std::vector<R3DVertex>& b) {
+        return a.size() == b.size() && (a.empty() || !memcmp(a.data(), b.data(), a.size() * sizeof(R3DVertex)));
+    };
+    R3DScene a, b;
+    for (unsigned frame = 1; frame <= 5; ++frame) {
+        memory.cullf(NODE_A + 5, float(frame));
+        // Opaque, both passes, translucent only, then opaque again.
+        memory.poly(MODEL + 6, frame == 3 ? (16u << 18) | 0x400 : 0x800400u | (frame == 2 ? 1u : 0u));
+        auto state = memory.state(frame);
+        reference.build(*state, a);
+        direct.build(*state, b);
+        CHECK(a.viewports.size() == 2 && b.viewports.size() == 2);
+        CHECK(a.moving == b.moving && same(a.vertices, b.vertices) && same(a.backs, b.backs));
+        CHECK(reference.instances().size() == 2 && direct.instances().size() == 2);
+        for (size_t i = 0; i < 2; ++i) {
+            const auto& v = a.viewports[i];
+            const auto& w = b.viewports[i];
+            CHECK(v.opaque_first == w.opaque_first && v.opaque_count == w.opaque_count);
+            CHECK(v.trans_first == w.trans_first && v.trans_count == w.trans_count);
+            CHECK(v.back_first == w.back_first && v.back_count == w.back_count);
+            const auto& left = reference.instances()[i];
+            const auto& right = direct.instances()[i];
+            CHECK(left.size() == right.size());
+            for (size_t j = 0; j < left.size(); ++j) {
+                CHECK(left[j].key == right[j].key);
+                for (int k : {0, 1}) {
+                    CHECK(left[j].opaque[k] == right[j].opaque[k]);
+                    CHECK(left[j].trans[k] == right[j].trans[k]);
+                    CHECK(left[j].back[k] == right[j].back[k]);
+                }
+            }
+        }
+        if (!viewer) {
+            CHECK(b.viewports[1].opaque_first > 0 && direct.instances()[1].size() == 2);
+            CHECK(!backs || b.viewports[1].back_first > 0);
+            if (frame == 2) CHECK(b.viewports[0].opaque_count && b.viewports[0].trans_count);
+            if (frame == 3) CHECK(!b.viewports[0].opaque_count && b.viewports[0].trans_count);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--output"))
+        return check_output(false, false) || check_output(true, false) || check_output(true, true);
     if (argc == 2 && !strcmp(argv[1], "--copies")) return check_copies(false) || check_copies(true);
     if (argc == 2 && !strcmp(argv[1], "--native")) return check_native();
     if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);
