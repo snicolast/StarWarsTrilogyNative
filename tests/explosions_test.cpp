@@ -77,6 +77,36 @@ static void repeat_model(Memory& memory, uint32_t (&words)[42]) {
     }
 }
 
+// The tunnel wall and its overlay use the same texture but different
+// starting coordinates. A different panel or reused RAM must be untouched.
+static int check_tunnel_uv(uint32_t model, unsigned u, unsigned tx, float expected) {
+    const bool vrom = model >= 0x100000;
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(model, vrom ? &rom : nullptr);
+    auto put = [&](unsigned offset, uint32_t word) {
+        if (vrom) memcpy(rom.data() + ((model + offset) & (VROM_WORDS - 1)) * 4, &word, 4);
+        else memory.poly(model + offset, word);
+    };
+    put(3, (2u << 3) | 2u);   // 128 x 128
+    put(4, 0xFF804040u | (tx / 64));
+    put(5, 8);   // page 1, y = 1280
+    put(10, (u * 8) << 16);
+    put(14, (143u * 8) << 16);
+    R3DSceneBuilder builder;
+    if (vrom) builder.set_vrom(rom.data(), rom.size());
+    builder.set_live_effects(false);
+    R3DScene scene;
+    builder.build(*memory.state(1), scene);
+    CHECK(scene.vertices.size() == 12);
+    for (unsigned base : {0u, 6u}) {
+        CHECK(scene.vertices[base].uv[0] == expected / 128);
+        CHECK(scene.vertices[base + 3].uv[0] == expected / 128);
+        CHECK(scene.vertices[base + 1].uv[0] == 143.0f / 128);
+        CHECK(scene.vertices[base + 2].uv[1] == 32.0f / 128);
+    }
+    return 0;
+}
+
 static int check_wall() {
     auto memory = test_frame();
     // Eight aligned models of 40 polygons to establish a tracked world.
@@ -309,7 +339,10 @@ int main(int argc, char** argv) {
     if (argc == 2 && !strcmp(argv[1], "--copies")) return check_copies(false) || check_copies(true);
     if (argc == 2 && !strcmp(argv[1], "--native")) return check_native();
     if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);
-    if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
+    if (argc == 2 && !strcmp(argv[1], "--wall"))
+        return check_wall() || check_tunnel_uv(0xD886DC, 127, 1280, 128.5f) ||
+               check_tunnel_uv(0xCA80, 128, 1280, 128.5f) || check_tunnel_uv(0xCA80, 128, 640, 128) ||
+               check_tunnel_uv(VROM_MODEL, 127, 1280, 127) || check_tunnel_uv(0xCA80, 127, 1280, 127);
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};
     R3DTextureRam ram;

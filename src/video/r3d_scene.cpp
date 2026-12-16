@@ -1106,6 +1106,16 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                     out[i].fog = fog;
                     out[i].spec = spec_coef;
                 }
+                // Echo Base, the bend with cables on both walls. The panel
+                // starts at U=127 and its RAM overlay at 128. Filtering at
+                // either edge can pick up the dark end of the previous
+                // repeat. Start both at the first texel centre instead.
+                // Match the 128x128 texture at (1280,1280) as RAM is reused.
+                if (textured && tex == 0x04A80500 && (start_addr == 0xD886DC || start_addr == 0xCA80)) {
+                    const float edge = start_addr == 0xD886DC ? 127.0f / 128 : 1.0f;
+                    for (int i = 0; i < nverts; i++)
+                        if (out[i].uv[0] == edge) out[i].uv[0] = 128.5f / 128;
+                }
                 // Back-face test with the face normal (spec 5.4)
                 float fn[3];
                 M4::vec(m.m, face, fn);
