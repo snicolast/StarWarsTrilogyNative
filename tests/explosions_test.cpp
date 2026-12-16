@@ -1,8 +1,10 @@
 // Exercise NicoEngine's scene adapter with synthetic Real3D memory and a Yavin explosion.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <utility>
 
 #include "game_scene.h"
 #include "live_game.h"
@@ -75,6 +77,89 @@ static void repeat_model(Memory& memory, uint32_t (&words)[42]) {
         else words[24] |= 4;
         for (unsigned j = 0; j < 42; ++j) memory.poly(MODEL + 42 * i + j, words[j]);
     }
+}
+
+// The tunnel wall and its overlay use the same texture but different
+// starting coordinates. A different panel or reused RAM must be untouched.
+static int check_tunnel_uv(uint32_t model, unsigned u, unsigned tx, float expected) {
+    const bool vrom = model >= 0x100000;
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(model, vrom ? &rom : nullptr);
+    auto put = [&](unsigned offset, uint32_t word) {
+        if (vrom) memcpy(rom.data() + ((model + offset) & (VROM_WORDS - 1)) * 4, &word, 4);
+        else memory.poly(model + offset, word);
+    };
+    put(3, (2u << 3) | 2u);   // 128 x 128
+    put(4, 0xFF804040u | (tx / 64));
+    put(5, 8);   // page 1, y = 1280
+    put(10, (u * 8) << 16);
+    put(14, (143u * 8) << 16);
+    R3DSceneBuilder builder;
+    if (vrom) builder.set_vrom(rom.data(), rom.size());
+    builder.set_live_effects(false);
+    R3DScene scene;
+    builder.build(*memory.state(1), scene);
+    CHECK(scene.vertices.size() == 12);
+    for (unsigned base : {0u, 6u}) {
+        CHECK(scene.vertices[base].uv[0] == expected / 128);
+        CHECK(scene.vertices[base + 3].uv[0] == expected / 128);
+        CHECK(scene.vertices[base + 1].uv[0] == 143.0f / 128);
+        CHECK(scene.vertices[base + 2].uv[1] == 32.0f / 128);
+    }
+    return 0;
+}
+
+// Two synthetic modules on the 25-unit grid. A one-step gap closes on
+// the first frame, including the duplicate of the corner in triangle two.
+// A two-step gap, an exact join and a different model range stay as drawn.
+static int check_tunnel_join(uint32_t model, unsigned axis, bool repair) {
+    constexpr float step = 1.0f / 2048;
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(model, &rom);
+    test_frame(model + 42, &rom);
+    memory.cull(NODE_B + 7, 0x01000000 | (model + 42));
+    memory.cullf(NODE_B + 5, 0);
+    memory.cullf(NODE_B + 4 + axis, axis == 0 ? 45.0f : 25.0f);
+    auto put = [&](unsigned offset, float value) {
+        uint32_t word = coord(value);
+        memcpy(rom.data() + ((model + offset) & (VROM_WORDS - 1)) * 4, &word, 4);
+    };
+    constexpr float gaps[] = {step, 0, 2 * step, step};
+    for (unsigned i = 0; i < 4; ++i) {
+        // Distinct positions along the edge, even when the quad is edge-on.
+        put(8 + i * 4, float(i));
+        put(42 + 8 + i * 4, float(i));
+        put(7 + i * 4 + axis, 12.5f - gaps[i]);
+        put(42 + 7 + i * 4 + axis, -12.5f);
+    }
+    R3DSceneBuilder builder;
+    builder.set_live_effects(false);
+    builder.set_vrom(rom.data(), rom.size());
+    R3DScene scene;
+    const unsigned component = axis == 0 ? 2 : 1;
+    const float edge = axis == 0 ? -32.5f : -12.5f;
+    const float expected[] = {repair ? 0 : step, 0, 2 * step, repair ? 0 : step};
+    for (unsigned frame : {1u, 2u}) {
+        builder.build(*memory.state(frame), scene);
+        CHECK(scene.vertices.size() == 12);
+        for (unsigned i : {0u, 1u, 2u, 3u}) {
+            const auto& a = scene.vertices[i];
+            const auto& b = scene.vertices[6 + i];
+            CHECK(std::min(a.pos[component], b.pos[component]) == edge);
+            CHECK(std::max(a.pos[component], b.pos[component]) == edge + expected[i]);
+            CHECK(a.uv[0] == b.uv[0] && a.uv[1] == b.uv[1]);
+        }
+    }
+    // The same builder can be rebound to a different ROM without the join.
+    const auto original = std::move(rom);
+    rom = original;
+    put(42 + 7 + axis, -12.0f);
+    memory.cull(NODE_A + 8, 0);
+    builder.set_vrom(rom.data(), rom.size());
+    builder.build(*memory.state(3), scene);
+    CHECK(scene.vertices.size() == 6);
+    CHECK(scene.vertices[0].pos[component] == edge + step);
+    return 0;
 }
 
 static int check_wall() {
@@ -309,7 +394,11 @@ int main(int argc, char** argv) {
     if (argc == 2 && !strcmp(argv[1], "--copies")) return check_copies(false) || check_copies(true);
     if (argc == 2 && !strcmp(argv[1], "--native")) return check_native();
     if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);
-    if (argc == 2 && !strcmp(argv[1], "--wall")) return check_wall();
+    if (argc == 2 && !strcmp(argv[1], "--wall"))
+        return check_wall() || check_tunnel_join(0xD85165, 0, true) || check_tunnel_join(0xD93A24, 2, true) ||
+               check_tunnel_join(VROM_MODEL, 2, false) || check_tunnel_uv(0xD886DC, 127, 1280, 128.5f) ||
+               check_tunnel_uv(0xCA80, 128, 1280, 128.5f) || check_tunnel_uv(0xCA80, 128, 640, 128) ||
+               check_tunnel_uv(VROM_MODEL, 127, 1280, 127) || check_tunnel_uv(0xCA80, 127, 1280, 127);
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};
     R3DTextureRam ram;

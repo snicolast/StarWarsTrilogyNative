@@ -11,6 +11,9 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[42] 2026-12-17
+- Fixed thin lines between wall panels and at cable joints in the Echo Base tunnels on Hoth
+
 [41] 2026-12-15
 - Motion Smooth now uses NicoEngine to match polygons from one frame to the next
 - Fixed an error that could stop build.bat from compiling the game with Visual Studio
