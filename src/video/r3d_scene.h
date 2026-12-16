@@ -148,9 +148,11 @@ public:
     R3DSceneBuilder();
     bool direct_emit() const { return direct_emit_; }
     void set_vrom(const uint8_t* data, size_t size) {
+        if (data == vrom_ && size / 4 == vrom_words_) return;
         vrom_ = data;
         vrom_words_ = size / 4;
         vrom_mask_ = vrom_words_ && !(vrom_words_ & (vrom_words_ - 1)) ? vrom_words_ - 1 : 0;
+        index_tunnel_joins();
     }
     void build(const R3DFrameState& state, R3DScene& out);
     // The models drawn by the last build, per viewport in build order (R3DViewport::build_index)
@@ -208,6 +210,12 @@ private:
     void view_models(const R3DViewport& v);
     void native_items();
     void native_fixed(R3DScene& out);
+    struct TunnelFix {
+        uint32_t word;
+        bool x, z;
+    };
+    std::vector<TunnelFix> tunnel_fixes_;
+    void index_tunnel_joins();
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);

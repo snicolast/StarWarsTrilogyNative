@@ -23,6 +23,9 @@ namespace {
 
 using std::uint32_t;
 
+// Contiguous VROM model lists for the walls and cables of Echo Base.
+constexpr uint32_t kWalls = 0xD85165, kWallEnd = 0xD91A13, kCables = 0xD93A24, kCableEnd = 0xDA3A6E;
+
 inline float as_float(uint32_t v) {
     float f;
     memcpy(&f, &v, 4);
@@ -980,6 +983,56 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
     }
 }
 
+// Echo Base's tunnel is on a 25-unit grid. Some borders are one fixed-point
+// step short, enough for the bright background to show through at high res.
+// Match exact integer positions in each set of modules once, including the
+// vertices on culled faces. Keep only the word offsets to adjust at decode.
+void R3DSceneBuilder::index_tunnel_joins() {
+    tunnel_fixes_.clear();
+    auto scan = [&](uint32_t first, uint32_t end) {
+        if (!model_word(first + 6)) return;
+        using Point = std::array<int, 3>;
+        auto hash = [](const Point& q) { return r3d_mix_key(r3d_mix_key(q[0], q[1]), q[2]); };
+        std::unordered_map<Point, uint32_t, decltype(hash)> owner(0, hash);
+        owner.reserve((end - first) / 10);
+        std::vector<uint32_t> words;
+        auto point = [&](uint32_t p) -> Point {
+            return {int32_t(model_word(p)) >> 8, int32_t(model_word(p + 1)) >> 8, int32_t(model_word(p + 2)) >> 8};
+        };
+        uint32_t model = first;
+        for (uint32_t p = first; p + 7 <= end && model_word(p + 6);) {
+            uint32_t h = model_word(p);
+            int count = ((h & 0x40) ? 4 : 3) - __popcnt(h & 15);
+            bool last = model_word(p + 1) & 4;
+            p += 7;
+            if (count < 0 || p + 4 * uint32_t(count) > end) return;
+            for (int j = 0; j < count; ++j, p += 4) {
+                words.push_back(p);
+                auto [it, added] = owner.emplace(point(p), model);
+                if (!added && it->second != model) it->second = 0;   // ambiguous
+            }
+            if (last) model = p;
+        }
+        for (uint32_t p : words) {
+            Point q = point(p);
+            uint32_t from = owner.at(q);
+            auto short_of = [&](int axis) {
+                Point other = q;
+                other[axis] -= 25 * 2048 - 1;
+                auto it = owner.find(other);
+                if (!from || it == owner.end() || !it->second || it->second == from) return false;
+                --other[axis];
+                return !owner.count(other);   // leave an exact match alone
+            };
+            bool x = short_of(0), z = short_of(2);
+            if (x || z) tunnel_fixes_.push_back({p, x, z});
+        }
+    };
+    scan(kWalls, kWallEnd);
+    scan(kCables, kCableEnd);
+    if (!tunnel_fixes_.empty()) tunnel_fixes_.push_back({UINT32_MAX, false, false});
+}
+
 void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
     if (a.alpha <= 0) return;
     // Rotation part used for normals; normals are divided by the model scale
@@ -991,6 +1044,13 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
     uint64_t instance = uint64_t(instance_key(addr)) << 32;
     uint32_t drawn = 0;
     const uint32_t start_addr = addr;
+    static constexpr TunnelFix none{UINT32_MAX, false, false};
+    const TunnelFix* fix = &none;
+    if (!tunnel_fixes_.empty() && ((addr >= kWalls && addr < kWallEnd) || (addr >= kCables && addr < kCableEnd))) {
+        auto it = std::lower_bound(tunnel_fixes_.begin(), tunnel_fixes_.end(), addr,
+                                   [](const TunnelFix& f, uint32_t word) { return f.word < word; });
+        fix = &*it;   // final sentinel stops the cursor after the last fix
+    }
     const uint32_t back_from = uint32_t(out_->backs.size()) - back_base_;
     uint32_t opaque_from = uint32_t(opaque_.size()), trans_from = uint32_t(trans_.size());
 
@@ -1022,6 +1082,12 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
         uint32_t p = addr + 7;
         for (; j < nverts; j++) {
             uint32_t x = model_word(p), y = model_word(p + 1), z = model_word(p + 2), t = model_word(p + 3);
+            if (p == fix->word) {
+                // Only the position bits. Keep the low byte (normal or shade).
+                if (fix->x) x += 0x100;
+                if (fix->z) z += 0x100;
+                ++fix;
+            }
             p += 4;
             v[j].pos[0] = float(int32_t(x) >> 8) / 2048.0f;
             v[j].pos[1] = float(int32_t(y) >> 8) / 2048.0f;
