@@ -1,4 +1,5 @@
 #include "r3d_scene.h"
+#include "builder_option.h"
 #include "scene/viewport_pass.h"
 
 #include <chrono>
@@ -71,7 +72,11 @@ inline float vertex_normal(uint32_t w) {   // signed byte in bits 0-7
 
 }  // namespace
 
-R3DSceneBuilder::R3DSceneBuilder() : direct_emit_(model3_mesh::direct_emit_enabled()) {}
+R3DSceneBuilder::R3DSceneBuilder() {
+    model3::BuilderOption output("NICO_R3D_DIRECT_EMIT");
+    output.prefer_enabled();
+    direct_emit_ = output.enabled();
+}
 
 R3DSceneBuilder::Mat R3DSceneBuilder::matrix(uint32_t index) const {
     // 12 floats: translation, then rows 0..2 (spec 4.1)

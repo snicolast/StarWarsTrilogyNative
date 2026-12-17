@@ -93,12 +93,14 @@ and hidden corner keys, then saves the corrected instances for the next
 frame. An empty frame clears the history. The `scene_copy_pairing` test
 covers both modes with and without hidden faces.
 
-### Direct opaque output (opt-in)
+### Direct opaque output (on by default)
 
-Set `NICO_R3D_DIRECT_EMIT=1` before starting the game or the host to try
-the engine's `model3/scene/viewport_pass.h` in SWT's own scene builder.
-Clear it or set it to `0` to restore staged output. Only the exact value
-`1` enables it. Each builder reads it once at construction.
+Both the standalone game and the NicoEngine module use direct output
+by default through `model3/scene/viewport_pass.h`. Set
+`NICO_R3D_DIRECT_EMIT=0` before starting the game or the host to restore
+staged output. Unset it or set it to `1` to use direct output again.
+An empty value uses the default. Other nonempty values select staged
+output. Each builder reads the setting once at construction.
 
 In direct mode the walker writes opaque vertices and their keys into
 the final buffers. Instance ranges are made relative to their viewport

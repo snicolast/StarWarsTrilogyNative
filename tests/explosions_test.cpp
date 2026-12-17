@@ -397,12 +397,13 @@ static int check_output(bool backs, bool viewer) {
         return *value ? setenv("NICO_R3D_DIRECT_EMIT", value, 1) : unsetenv("NICO_R3D_DIRECT_EMIT");
 #endif
     };
-    CHECK(!mode("") && !R3DSceneBuilder().direct_emit());
     CHECK(!mode("invalid") && !R3DSceneBuilder().direct_emit());
+    CHECK(!mode("1") && R3DSceneBuilder().direct_emit());
+    CHECK(!mode(""));
+    R3DSceneBuilder direct;   // SWT default in both the game and the module
     CHECK(!mode("0"));
     R3DSceneBuilder reference;
-    CHECK(!mode("1"));
-    R3DSceneBuilder direct;
+    CHECK(direct.direct_emit() && !reference.direct_emit());
     CHECK(!mode(""));
     CHECK(!reference.direct_emit() && direct.direct_emit());
     for (auto* b : {&reference, &direct}) {
