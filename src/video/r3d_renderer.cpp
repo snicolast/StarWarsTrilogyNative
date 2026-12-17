@@ -1,4 +1,5 @@
 #include "r3d_renderer.h"
+#include "render/r3d_profile.h"
 
 #include <algorithm>
 #include <chrono>
@@ -2166,7 +2167,7 @@ void R3DRenderer::record_compose(const Frame& f, const ComposePush& pc, VkImageV
 }
 
 // A frame, pass by pass (each one in its own function above)
-void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) {
+void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent, uint64_t image) {
     // Placement in the window (widescreen or 4:3) and internal 3D resolution
     Frame f{};
     f.cmd = cmd;
@@ -2209,7 +2210,8 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     // Timed with DLAA (the dynamic resolution needs the graphics card's
     // time), and with SWT_GPUTIME, which also prints the averages
     static const bool gpu_time = swt_env_on("SWT_GPUTIME");
-    if ((gpu_time || dlaa_.ready()) && !gpu_times_) {
+    if ((gpu_time || dlaa_.ready() || gpu_csv_) && !gpu_attempted_ && vk_->timestamp_bits()) {
+        gpu_attempted_ = true;
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
         qi.queryCount = GPU_MARKS;
@@ -2219,6 +2221,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         timestamp_period_ = props.limits.timestampPeriod;
     }
     gpu_time_report(f.out_w, f.out_h);
+    if (gpu_csv_) query_image_ = {image, scene_ ? scene_->frame : 0, scene_serial_, f.out_w, f.out_h};
     gpu_ao_marked_ = false;
     if (gpu_times_) {
         vkCmdResetQueryPool(cmd, gpu_times_, 0, GPU_MARKS);
@@ -2292,12 +2295,25 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
 }
 
 // The previous frame is done (one frame in flight): its times are added up
-void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
-    if (!gpu_times_ || !gpu_pending_) return;
+void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
+    if (!gpu_pending_ && !query_image_.image) return;
     uint64_t t[GPU_MARKS];
-    if (vkGetQueryPoolResults(dev_, gpu_times_, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
-        return;
-    auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
+    const bool valid = gpu_pending_ &&
+        vkGetQueryPoolResults(dev_, gpu_times_, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
+    gpu_pending_ = false;
+    const auto ns = [&](uint32_t from, uint32_t to) {
+        if (!valid) return 0.0;
+        return double(nico::profile::elapsed_ticks(t[from], t[to], vk_->timestamp_bits())) * timestamp_period_;
+    };
+    if (query_image_.image) {
+        const auto& q = query_image_;
+        gpu_csv_.row(q.image, q.frame, q.serial, q.width, q.height, valid, ns(GPU_START, GPU_COMPOSE),
+                     ns(GPU_START, GPU_UPLOADS), ns(GPU_UPLOADS, GPU_RT), ns(GPU_RT, GPU_SHADOWS),
+                     ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD), ns(GPU_AO_FROM, GPU_AO_TO));
+        query_image_ = {};
+    }
+    if (last || !valid) return;
+    auto ms = [&](uint32_t from, uint32_t to) { return ns(from, to) * 1e-6; };
     update_dynamic_scale(ms(GPU_START, GPU_COMPOSE));
     static const bool print = swt_env_on("SWT_GPUTIME");
     if (!print) return;
@@ -2364,6 +2380,7 @@ void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
+    if (query_image_.image) gpu_time_report(0, 0, true);
     for (auto p : {opaque_, translucent_, trans_depth_, shadow_, rays_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_})
         if (p) vkDestroyPipeline(dev_, p, nullptr);
     dlaa_.shutdown();

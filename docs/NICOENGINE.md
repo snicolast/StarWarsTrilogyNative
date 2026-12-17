@@ -181,6 +181,45 @@ follow linking in `post_other_ns`. The old `R` field `pair` combines
 several of these costs. CSV formatting and reuse analysis happen after
 `build_ns` ends and still cost the caller time.
 
+### Standalone GPU and presentation timing
+
+With the same `NICO_R3D_PROFILE` prefix, the game window also writes three
+files. Use a different prefix for every process and run. Read these files
+after the process has stopped. The module uses its host's renderer instead.
+
+- `.present.csv` records each window image submitted for presentation and
+  the Vulkan result as an unsigned 32-bit value. A resize that prevents
+  recording produces no row. Menu-only images have `rendered=0`. The
+  interpolation fraction sent to the renderer is scaled by one million.
+  CPU times separate the fence, acquire, recording and submit/present.
+- `.gpu.csv` records the renderer's timestamp interval through composition,
+  excluding subsequent UI commands. The next record resolves the previous
+  image after its fence. The final sample is read on orderly shutdown.
+  The engine's timestamp counter wrap handling and GPU pass boundaries
+  apply. `gpu_world_ns` excludes AO. The five reported intervals cover
+  part of `gpu_ns`. This works independently of `SWT_GPUTIME`.
+- `.wait.csv` records the result and return time of presentation waits where
+  supported. Startup waits can precede the first game image. Wait completion
+  approximates display timing. It does not measure physical scanout.
+
+Join the files using the process-local image number for GPU data and a
+unique, nonzero Vulkan present ID for waits. One scene can be drawn many
+times. The scene number and serial are consistency checks. For example:
+
+```powershell
+python tools/presentation_report.py --prefix swt-on --first 2600 --last 3199 --out yavin.csv
+python tools/presentation_report.py --log frames.log --out legacy.csv
+```
+
+The second command also accepts the shared P/S layout of TLW's
+`LW_FRAMELOG`. Legacy logs cannot identify individual GPU samples and
+give no Vulkan result. The exporter leaves unavailable fields empty.
+`gpu_valid=0` means an unsupported or unreadable query. A blank value
+means there was no corresponding sample. In particular, `--frames`
+can stop the process from the game thread with a query or wait pending.
+Use a measurement window inside the capture. Never interpret missing
+samples as zero elapsed time or a missed refresh.
+
 ## The pieces
 
 | # | Piece | This game |
