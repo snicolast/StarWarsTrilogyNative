@@ -76,15 +76,28 @@ polygon. The kit's triangle index and triple linking only apply to
 `link_vertices`. Neither `NICO_R3D_MOTION_TRIANGLES` nor
 `NICO_R3D_LINK_TRIPLES` changes SWT. SWT keeps its world tracker.
 
-### Copy pairing (opt-in)
+### Compact world history (on by default)
+
+Both builds use the kit's reusable `FrameTable` storage in SWT's own world
+tracker. Set `NICO_R3D_WORLD_COMPACT=0` before starting the game or the
+host to restore the original maps. Each tracker reads the setting once.
+An unset or empty value and `1` select compact history. Other values use
+the original maps. Copy pairing and direct output are independent.
+
+The tracker still estimates camera motion from both instance paths and
+model occurrences. Compact mode keeps the 120-frame appearance history
+only when `SWT_APPEAR_FADE` is set. The trench depth fade is separate.
+The `scene_world` and `scene_world_fade` tests compare the two modes
+across path changes, repeated models, an empty frame and a restart.
+
+### Fast copy pairing (on by default)
 
 Both builds use the engine's `model3/motion/copy_pairing.h` to match copies
-on the same path. Set `NICO_R3D_PAIR_COPIES=1` before starting the game or
-the host to use bounded matching, reusable frame tables for key lookups
-and the engine's run-based remapper. Each builder reads the setting once.
-Only the exact value `1` enables the fast path. Leave it unset or use `0`
-for reference storage and the original SWT remap loop. This switch is
-independent of `NICO_R3D_DIRECT_EMIT`.
+on the same path. They use bounded matching, reusable frame tables and the
+engine's run-based remapper by default. Set `NICO_R3D_PAIR_COPIES=0` before
+starting the game or the host for reference storage and SWT's original
+remap loop. Each builder reads the setting once. An unset or empty value
+and `1` select fast pairing. Other values select the reference path.
 
 In both modes SWT then recovers scenery that changes viewport on Hoth.
 Only VROM models qualify. Polygon RAM can hold a different object on the

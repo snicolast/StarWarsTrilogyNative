@@ -149,6 +149,7 @@ class R3DSceneBuilder {
 public:
     R3DSceneBuilder();
     bool fast_copy_pairing() const { return copies_.fast(); }
+    bool compact_world() const { return world_.compact_history(); }
     bool direct_emit() const { return direct_emit_; }
     void set_vrom(const uint8_t* data, size_t size) {
         if (data == vrom_ && size / 4 == vrom_words_) return;

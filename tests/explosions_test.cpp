@@ -81,7 +81,7 @@ static void repeat_model(Memory& memory, uint32_t (&words)[42]) {
 
 // The tunnel wall and its overlay use the same texture but different
 // starting coordinates. A different panel or reused RAM must be untouched.
-static int check_tunnel_uv(uint32_t model, unsigned u, unsigned tx, float expected) {
+static int check_tunnel_uv(uint32_t model, unsigned u, unsigned tx, float expected, unsigned ty = 1280) {
     const bool vrom = model >= 0x100000;
     std::vector<uint8_t> rom(VROM_WORDS * 4);
     auto memory = test_frame(model, vrom ? &rom : nullptr);
@@ -91,7 +91,7 @@ static int check_tunnel_uv(uint32_t model, unsigned u, unsigned tx, float expect
     };
     put(3, (2u << 3) | 2u);   // 128 x 128
     put(4, 0xFF804040u | (tx / 64));
-    put(5, 8);   // page 1, y = 1280
+    put(5, (ty - 1024) / 32);   // page 1
     put(10, (u * 8) << 16);
     put(14, (143u * 8) << 16);
     R3DSceneBuilder builder;
@@ -348,7 +348,7 @@ static int check_pairing() {
         return *value ? setenv("NICO_R3D_PAIR_COPIES", value, 1) : unsetenv("NICO_R3D_PAIR_COPIES");
 #endif
     };
-    CHECK(!mode("") && !R3DSceneBuilder().fast_copy_pairing());
+    CHECK(!mode("") && R3DSceneBuilder().fast_copy_pairing());
     CHECK(!mode("invalid") && !R3DSceneBuilder().fast_copy_pairing());
     for (bool fast : {false, true}) {
         CHECK(!mode(fast ? "1" : "0"));
@@ -462,7 +462,76 @@ static int check_output(bool backs, bool viewer) {
     return 0;
 }
 
+static int check_world() {
+    auto mode = [](const char* value) {
+#ifdef _WIN32
+        return _putenv_s("NICO_R3D_WORLD_COMPACT", value);
+#else
+        return *value ? setenv("NICO_R3D_WORLD_COMPACT", value, 1) : unsetenv("NICO_R3D_WORLD_COMPACT");
+#endif
+    };
+    CHECK(!mode("") && R3DSceneBuilder().compact_world());
+    CHECK(!mode("invalid") && !R3DSceneBuilder().compact_world());
+    CHECK(!mode("0"));
+    R3DWorldTracker reference;
+    CHECK(!mode("1") && R3DSceneBuilder().compact_world());
+    CHECK(!mode(""));
+    R3DWorldTracker compact;
+    CHECK(!mode("0") && !reference.compact_history() && compact.compact_history());
+
+    // Cross table growth boundaries, reuse rows, and change every path at once.
+    // Repeated models must still give the camera the same translation.
+    bool faded = false;
+    for (unsigned frame = 1; frame <= 10; ++frame) {
+        unsigned count = frame == 6 ? 0 : frame == 4 ? 12 : 72;
+        std::vector<std::vector<R3DInstance>> lists(1);
+        R3DScene a;
+        a.frame = frame;
+        auto& vp = a.viewports.emplace_back();
+        vp.opaque_count = vp.trans_count = vp.back_count = count * 3;
+        vp.trans_first = vp.opaque_count;
+        a.vertices.resize(count * 6);
+        a.backs.resize(count * 3);
+        for (unsigned i = 0; i < count; ++i) {
+            auto& in = lists[0].emplace_back();
+            in.key = i + (frame >= 3 ? 1000 : 0);
+            in.model = i % 40;
+            if (frame == 2 && i == 71) in.model = in.key = ~0u;
+            in.axes[0] = in.axes[4] = in.axes[8] = 1;
+            in.origin[0] = float(i * 4) - float(frame);
+            in.origin[2] = -100;
+            in.polygons = 40;
+            for (auto range : {in.opaque, in.trans, in.back}) {
+                range[0] = i * 3;
+                range[1] = i * 3 + 3;
+            }
+            auto& v = a.vertices[i * 3];
+            v.pos[1] = -10;
+            v.pos[2] = -100 - float(i);
+            v.nrm[1] = 1;
+        }
+        R3DScene b = a;
+        bool tracked = reference.track(lists, a);
+        CHECK(compact.track(lists, b) == tracked);
+        const auto& w = b.viewports.front();
+        CHECK(vp.world == w.world && w.world == (count != 0));
+        CHECK(!memcmp(vp.world_axes, w.world_axes, sizeof(w.world_axes)));
+        CHECK(!memcmp(vp.camera, w.camera, sizeof(w.camera)));
+        CHECK(vp.ground == w.ground && vp.scenery_far == w.scenery_far);
+        if (frame == 3) CHECK(tracked && w.camera[0] == 2);
+        if (frame == 7) CHECK(!tracked);
+        for (size_t i = 0; i < a.vertices.size(); ++i) {
+            CHECK(a.vertices[i].flags == b.vertices[i].flags);
+            faded |= (b.vertices[i].flags >> R3D_FADE_IN_SHIFT) != 0;
+        }
+        for (size_t i = 0; i < a.backs.size(); ++i) CHECK(a.backs[i].flags == b.backs[i].flags);
+    }
+    CHECK(faded == (std::getenv("SWT_APPEAR_FADE") != nullptr));
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--world")) return check_world();
     if (argc == 2 && !strcmp(argv[1], "--output"))
         return check_output(false, false) || check_output(true, false) || check_output(true, true);
     if (argc == 2 && !strcmp(argv[1], "--pairing")) return check_pairing();
@@ -473,6 +542,9 @@ int main(int argc, char** argv) {
         return check_wall() || check_tunnel_join(0xD85165, 0, true) || check_tunnel_join(0xD93A24, 2, true) ||
                check_tunnel_join(VROM_MODEL, 2, false) || check_tunnel_uv(0xD886DC, 127, 1280, 128.5f) ||
                check_tunnel_uv(0xCA80, 128, 1280, 128.5f) || check_tunnel_uv(0xCA80, 128, 640, 128) ||
+               check_tunnel_uv(0xD886DC, 127, 384, 128.5f, 1152) || check_tunnel_uv(0xCA80, 128, 384, 128.5f, 1152) ||
+               check_tunnel_uv(0xCA80, 128, 384, 128) || check_tunnel_uv(0xCA80, 127, 384, 127, 1152) ||
+               check_tunnel_uv(VROM_MODEL, 127, 384, 127, 1152) ||
                check_tunnel_uv(VROM_MODEL, 127, 1280, 127) || check_tunnel_uv(0xCA80, 127, 1280, 127);
     if (argc == 2 && !strcmp(argv[1], "--backs")) return check_backs(false) || check_backs(true);
     R3DFrameState state{};

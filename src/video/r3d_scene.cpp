@@ -74,6 +74,7 @@ inline float vertex_normal(uint32_t w) {   // signed byte in bits 0-7
 
 R3DSceneBuilder::R3DSceneBuilder() {
     model3::BuilderOption output("NICO_R3D_DIRECT_EMIT");
+    copies_.prefer_fast();
     output.prefer_enabled();
     direct_emit_ = output.enabled();
 }
@@ -1140,8 +1141,10 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 // starts at U=127 and its RAM overlay at 128. Filtering at
                 // either edge can pick up the dark end of the previous
                 // repeat. Start both at the first texel centre instead.
-                // Match the 128x128 texture at (1280,1280) as RAM is reused.
-                if (textured && tex == 0x04A80500 && (start_addr == 0xD886DC || start_addr == 0xCA80)) {
+                // Check the panel texture as RAM is reused. The ceiling
+                // under the light uses (384,1152), the wall (1280,1280).
+                if (textured && (start_addr == 0xD886DC || start_addr == 0xCA80) &&
+                    (tex == 0x04A80500 || tex == 0x04A40180)) {
                     const float edge = start_addr == 0xD886DC ? 127.0f / 128 : 1.0f;
                     for (int i = 0; i < nverts; i++)
                         if (out[i].uv[0] == edge) out[i].uv[0] = 128.5f / 128;
