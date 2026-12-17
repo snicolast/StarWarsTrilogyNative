@@ -141,9 +141,45 @@ The module already writes hidden faces directly and their ranges stay
 relative to the viewport's first hidden vertex. The model viewer keeps
 staging so that centring its models cannot move an earlier viewport.
 
-The game still builds its own scene (`NICO_GAME_KIT board sound motion`).
-Use `SWT_FRAMELOG` for standalone timings. The kit builder's
-`NICO_R3D_PROFILE` rows do not apply here.
+### Scene profiling (off by default)
+
+SWT keeps its own builder (`NICO_GAME_KIT board sound motion`). Both the
+executable and the module use NicoEngine's `SceneProfile` inside that
+builder. Set `NICO_R3D_PROFILE` to a file prefix before starting the game
+or host. The parent directory must exist. The first builder opens
+`<prefix>.scene.csv` for writing, replacing an earlier file with that name.
+Use a separate prefix for each run. For example, from PowerShell:
+
+```powershell
+$env:NICO_R3D_PROFILE = "swt-on"
+.\StarWarsTrilogy.exe --no-menu
+$env:NICO_R3D_PROFILE = "swt-off"
+.\StarWarsTrilogy.exe --no-menu --no-interp
+Remove-Item Env:NICO_R3D_PROFILE
+```
+
+Enable Motion Smooth in settings for the first run. Each row describes
+one call to `build`, including synchronous calls with interpolation off.
+Several images may use that scene. The standalone renderer does not write
+the engine's `.render.csv`. Its existing `SWT_FRAMELOG` still records
+preparation (`R`, asynchronous only) and presentation (`P`).
+
+Use NicoEngine's `tools/model3/profile_report.py` on the scene files.
+Choose matching 3D frame ranges with `--first` and `--last`. The walk
+includes setup and model processing. `models_ns` is part of `walk_ns`.
+Set `NICO_R3D_PROFILE_VERTICES=1` only for a separate diagnostic run.
+It measures the remaining position transforms and vertex attributes after
+SWT's first-corner visibility check. This adds a clock read at each end
+of each block and the time is already included in `models_ns`.
+
+In SWT, `hud_ns` covers the screen pass after sorting and letterbox
+removal, including world lighting, glows, HUD and sky. There is no
+separate texture pack stage. `pair_copies_ns` covers copy matching,
+`rigid_ns` combines setup and observation, and `link_vertices_ns` covers
+the active triangle or polygon path. Explosions and fixed native geometry
+follow linking in `post_other_ns`. The old `R` field `pair` combines
+several of these costs. CSV formatting and reuse analysis happen after
+`build_ns` ends and still cost the caller time.
 
 ## The pieces
 
