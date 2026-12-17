@@ -14,7 +14,6 @@
 [43] 2026-12-17
 - Motion Smooth now uses the same NicoEngine optimizations as The Lost World and L.A. Machineguns
 - The game reuses 3D models between frames to reduce CPU work
-- Fixed a thin dark line across the ceiling light at the cable bend in the Echo Base tunnels on Hoth
 
 [42] 2026-12-17
 - Fixed thin lines between wall panels and at cable joints in the Echo Base tunnels on Hoth
