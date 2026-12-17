@@ -209,64 +209,9 @@ uint32_t R3DSceneBuilder::instance_key(uint32_t model_addr) {
 // bob up and down. Each copy takes the key of the nearest copy of the
 // previous frame instead.
 void R3DSceneBuilder::pair_copies() {
-    auto& now = copies_now_;
-    auto& before = copies_before_;
     auto& rekey = rekey_;
-    // The lists keep their room; the paths come and go slowly (with the
-    // stages), so the tables start over before they fill up with old ones
-    if (now.size() > 4096) now.clear();
-    if (before.size() > 4096) before.clear();
-    for (auto& [path, list] : now) list.clear();
-    for (auto& [path, list] : before) list.clear();
-    rekey.clear();
-    for (auto& list : viewport_instances_)
-        for (R3DInstance& in : list) now[in.path].push_back(&in);
-    for (const PrevInstance& p : prev_instances_) before[p.path].push_back(&p);
-    for (auto& [path, copies] : now) {
-        if (copies.empty()) continue;
-        auto it = before.find(path);   // (an empty list: the path was not drawn last frame)
-        if (it == before.end() || it->second.empty() || (copies.size() < 2 && it->second.size() < 2)) continue;
-        if (copies.size() > 64 || it->second.size() > 64) continue;   // scenery repeated everywhere: as drawn
-        const auto& old = it->second;
-        // Closest pairs first. Moving copies (fence posts as the camera pans)
-        // keep their order partner; a swapped list puts a copy right where
-        // another one was.
-        struct Pair { float d; uint32_t a, b; };
-        std::vector<Pair> pairs;
-        for (uint32_t a = 0; a < copies.size(); a++)
-            for (uint32_t b = 0; b < old.size(); b++) {
-                float d = 0;
-                for (int c = 0; c < 3; c++) d += std::fabs(copies[a]->origin[c] - old[b]->origin[c]);
-                // The partner found by list order wins unless another is clearly closer
-                if (copies[a]->key == old[b]->key) d *= 0.5f;
-                pairs.push_back({d, a, b});
-            }
-        std::sort(pairs.begin(), pairs.end(), [](const Pair& x, const Pair& y) { return x.d < y.d; });
-        std::vector<uint32_t> key(copies.size(), 0);
-        std::vector<bool> paired(copies.size()), taken(old.size());
-        std::unordered_set<uint32_t> used;
-        for (const Pair& p : pairs)
-            if (!paired[p.a] && !taken[p.b]) {
-                paired[p.a] = taken[p.b] = true;
-                key[p.a] = old[p.b]->key;
-                used.insert(old[p.b]->key);
-            }
-        // Copies without a partner keep a key of the group nobody else has
-        uint32_t n = 0;
-        for (uint32_t a = 0; a < copies.size(); a++) {
-            if (paired[a]) continue;
-            uint32_t k;
-            do k = r3d_mix_key(path, n++);
-            while (used.count(k));
-            used.insert(k);
-            key[a] = k;
-        }
-        for (uint32_t a = 0; a < copies.size(); a++)
-            if (key[a] != copies[a]->key) {
-                rekey[copies[a]->key] = key[a];
-                copies[a]->key = key[a];
-            }
-    }
+    copies_.match_paths(viewport_instances_, prev_instances_, rekey, r3d_mix_key);
+
     // A scenery module the game moved to another viewport (Hoth's base is cut
     // into many, and modules change viewport as the player walks) gets a new
     // path, so it would not be interpolated for one frame while its neighbours
@@ -277,12 +222,8 @@ void R3DSceneBuilder::pair_copies() {
     // object (the cape of a snowtrooper lying in Hoth's base, drawn from such
     // a buffer in a different viewport each frame, was paired with what the
     // buffer held the frame before and stretched towards it, issue #80)
-    {
+    auto recover = [&](const auto& prev_keys, const auto& now_keys) {
         auto in_vrom = [](uint32_t model) { return (model & 0xFFFFFF) >= 0x100000; };   // as model_word reads it
-        std::unordered_set<uint32_t> prev_keys, now_keys;
-        for (const PrevInstance& p : prev_instances_) prev_keys.insert(p.key);
-        for (const auto& list : viewport_instances_)
-            for (const R3DInstance& in : list) now_keys.insert(in.key);
         std::unordered_map<uint32_t, std::vector<const PrevInstance*>> by_model;
         for (const PrevInstance& p : prev_instances_)
             if (!now_keys.count(p.key) && in_vrom(p.start)) by_model[p.start].push_back(&p);
@@ -316,19 +257,37 @@ void R3DSceneBuilder::pair_copies() {
                     in.key = best->key;
                 }
         }
-    }
-    if (!rekey.empty()) {
-        uint32_t last = 0, to = 0;   // a model's vertices come together: one lookup per run
-        bool have = false, found = false;
-        for (uint64_t& k : keys_) {
-            uint32_t hi = uint32_t(k >> 32);
-            if (!have || hi != last) {
-                auto it = rekey.find(hi);
-                found = it != rekey.end();
-                if (found) to = it->second;
-                last = hi, have = true;
+    };
+
+    // Both sets include every instance. Only recovery candidates are
+    // restricted to VROM. The fast path reuses the engine's frame tables.
+    if (copies_.fast()) {
+        prev_keys_.clear();
+        now_keys_.clear();
+        for (const PrevInstance& p : prev_instances_) prev_keys_[p.key] = true;
+        for (const auto& list : viewport_instances_)
+            for (const R3DInstance& in : list) now_keys_[in.key] = true;
+        recover(prev_keys_, now_keys_);
+        if (!rekey.empty()) model3_motion::remap_copy_runs(keys_, rekey);
+    } else {
+        std::unordered_set<uint32_t> prev_keys, now_keys;
+        for (const PrevInstance& p : prev_instances_) prev_keys.insert(p.key);
+        for (const auto& list : viewport_instances_)
+            for (const R3DInstance& in : list) now_keys.insert(in.key);
+        recover(prev_keys, now_keys);
+        if (!rekey.empty()) {
+            uint32_t last = 0, to = 0;   // a model's vertices come together: one lookup per run
+            bool have = false, found = false;
+            for (uint64_t& k : keys_) {
+                uint32_t hi = uint32_t(k >> 32);
+                if (!have || hi != last) {
+                    auto it = rekey.find(hi);
+                    found = it != rekey.end();
+                    if (found) to = it->second;
+                    last = hi, have = true;
+                }
+                if (found) k = uint64_t(to) << 32 | (k & 0xFFFFFFFFull);
             }
-            if (found) k = uint64_t(to) << 32 | (k & 0xFFFFFFFFull);
         }
     }
     prev_instances_.clear();

@@ -288,6 +288,79 @@ static int check_copies(bool keep_backs) {
     return 0;
 }
 
+// Move two copies to a different viewport and reverse their draw order.
+// Hoth's scenery keeps its identity. Reused polygon RAM must not (#80).
+static int check_viewport_change(bool vrom, bool backs) {
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = vrom ? test_frame(VROM_MODEL, &rom) : test_frame();
+    constexpr uint32_t second = VIEWPORT + 0x80;
+    auto original = memory.state(0);
+    R3DStateReader reader;
+    reader.reset(*original);
+    for (uint32_t i = 0; i < 0x26; ++i) memory.cull(second + i, reader.cull(VIEWPORT + i));
+
+    R3DSceneBuilder builder;
+    builder.set_keep_backs(backs);
+    builder.set_live_effects(false);
+    if (vrom) builder.set_vrom(rom.data(), rom.size());
+    R3DScene scene;
+    builder.build(*memory.state(1), scene);
+    const auto& views = builder.instances();
+    CHECK(views.size() == 1 && views[0].size() == 2);
+    const auto first = views[0];
+    CHECK(first[0].key != first[1].key);
+    memory.cull(VIEWPORT, 0x20);   // skip the old viewport
+    memory.cull(VIEWPORT + 1, second);
+    memory.cullf(NODE_A + 5, 7);
+    memory.cullf(NODE_B + 5, 1);
+    builder.build(*memory.state(2), scene);
+    CHECK(views.size() == 1 && views[0].size() == 2);
+    CHECK(views[0][0].path != first[0].path);
+    CHECK(scene.vertices.size() == 12 && scene.backs.size() == (backs ? 6u : 0u));
+    if (!vrom) {
+        CHECK(!scene.moving);
+        for (const auto& in : views[0])
+            CHECK(in.key != first[0].key && in.key != first[1].key);
+        return 0;
+    }
+    CHECK(views[0][0].key == first[1].key && views[0][1].key == first[0].key);
+    CHECK(scene.moving == 12);
+    for (const auto* list : {&scene.vertices, &scene.backs})
+        for (const auto& v : *list) CHECK(v.prev[0] == v.pos[0] - 1);
+
+    // Pair again along the new path using the recovered keys.
+    memory.cullf(NODE_A + 5, 2);
+    memory.cullf(NODE_B + 5, 8);
+    builder.build(*memory.state(3), scene);
+    CHECK(views.size() == 1 && views[0].size() == 2);
+    CHECK(views[0][0].key == first[0].key && views[0][1].key == first[1].key);
+    CHECK(scene.moving == 12);
+    for (const auto* list : {&scene.vertices, &scene.backs})
+        for (const auto& v : *list) CHECK(v.prev[0] == v.pos[0] - 1);
+    return 0;
+}
+
+static int check_pairing() {
+    auto mode = [](const char* value) {
+#ifdef _WIN32
+        return _putenv_s("NICO_R3D_PAIR_COPIES", value);
+#else
+        return *value ? setenv("NICO_R3D_PAIR_COPIES", value, 1) : unsetenv("NICO_R3D_PAIR_COPIES");
+#endif
+    };
+    CHECK(!mode("") && !R3DSceneBuilder().fast_copy_pairing());
+    CHECK(!mode("invalid") && !R3DSceneBuilder().fast_copy_pairing());
+    for (bool fast : {false, true}) {
+        CHECK(!mode(fast ? "1" : "0"));
+        CHECK(R3DSceneBuilder().fast_copy_pairing() == fast);
+        for (bool backs : {false, true}) {
+            if (check_copies(backs) || check_viewport_change(true, backs) ||
+                check_viewport_change(false, backs)) return 1;
+        }
+    }
+    return 0;
+}
+
 // A native scene supplies its own model transforms in a full-size viewport.
 static int check_native() {
     auto memory = test_frame();
@@ -391,6 +464,7 @@ static int check_output(bool backs, bool viewer) {
 int main(int argc, char** argv) {
     if (argc == 2 && !strcmp(argv[1], "--output"))
         return check_output(false, false) || check_output(true, false) || check_output(true, true);
+    if (argc == 2 && !strcmp(argv[1], "--pairing")) return check_pairing();
     if (argc == 2 && !strcmp(argv[1], "--copies")) return check_copies(false) || check_copies(true);
     if (argc == 2 && !strcmp(argv[1], "--native")) return check_native();
     if (argc == 2 && !strcmp(argv[1], "--floor")) return check_floor(false) || check_floor(true);

@@ -70,13 +70,28 @@ optional vertex upload reuse (`NICO_R3D_REUSE_UPLOADS`). It does not reach
 unless started with `NICO_R3D_REUSE_UPLOADS=1`. SWT's builder reads every
 model directly: it does not use the engine's Real3D mesh cache.
 
-SWT pins NicoEngine `62780da` (#221). Both builds still call
+SWT pins NicoEngine `681041b` (#223). Both builds still call
 `VertexMotion::link_polygons`, which indexes the first corner of each
 polygon. The kit's triangle index and triple linking only apply to
 `link_vertices`. Neither `NICO_R3D_MOTION_TRIANGLES` nor
-`NICO_R3D_LINK_TRIPLES` changes SWT. Its copy matching also carries VROM
-models across viewport changes on Hoth and deliberately excludes polygon
-RAM from that recovery. SWT keeps that matcher and its world tracker.
+`NICO_R3D_LINK_TRIPLES` changes SWT. SWT keeps its world tracker.
+
+### Copy pairing (opt-in)
+
+Both builds use the engine's `model3/motion/copy_pairing.h` to match copies
+on the same path. Set `NICO_R3D_PAIR_COPIES=1` before starting the game or
+the host to use bounded matching, reusable frame tables for key lookups
+and the engine's run-based remapper. Each builder reads the setting once.
+Only the exact value `1` enables the fast path. Leave it unset or use `0`
+for reference storage and the original SWT remap loop. This switch is
+independent of `NICO_R3D_DIRECT_EMIT`.
+
+In both modes SWT then recovers scenery that changes viewport on Hoth.
+Only VROM models qualify. Polygon RAM can hold a different object on the
+next frame (#80). SWT applies the completed map once to the joined visible
+and hidden corner keys, then saves the corrected instances for the next
+frame. An empty frame clears the history. The `scene_copy_pairing` test
+covers both modes with and without hidden faces.
 
 ### Direct opaque output (opt-in)
 
