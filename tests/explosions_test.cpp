@@ -361,6 +361,61 @@ static int check_pairing() {
     return 0;
 }
 
+// The same VROM quad and triangle are drawn twice. Compare the whole
+// motion history with the uncached polygon path, including hidden faces.
+static int check_mesh_motion() {
+    auto set = [](const char* name, const char* value) {
+#ifdef _WIN32
+        return _putenv_s(name, value);
+#else
+        return *value ? setenv(name, value, 1) : unsetenv(name);
+#endif
+    };
+    CHECK(!set("NICO_R3D_MESH", "off") && !set("NICO_R3D_MOTION_TRIANGLES", "0"));
+    R3DSceneBuilder reference;
+    CHECK(!reference.triangle_motion());
+    CHECK(!set("NICO_R3D_MESH", "") && !set("NICO_R3D_MOTION_TRIANGLES", "") && !set("NICO_R3D_LINK_TRIPLES", ""));
+    R3DSceneBuilder replay;
+    CHECK(replay.triangle_motion() && replay.batch_motion());
+    CHECK(!set("NICO_R3D_MESH", "check") && !set("NICO_R3D_LINK_TRIPLES", "0"));
+    R3DSceneBuilder check;
+    CHECK(check.triangle_motion() && !check.batch_motion());
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    for (auto* b : {&reference, &replay, &check}) {
+        b->set_live_effects(false);
+        b->set_keep_backs(true);
+        b->set_vrom(rom.data(), rom.size());
+    }
+    R3DScene a, b;
+    for (unsigned frame = 1; frame <= 3; ++frame) {
+        memory.cullf(NODE_A + 5, float(frame));
+        memory.cullf(NODE_B + 5, 6 + float(frame));
+        auto state = memory.state(frame);
+        reference.build(*state, a);
+        CHECK(a.vertices.size() == 12 && a.backs.size() == 6 && a.moving == (frame == 1 ? 0u : 12u));
+        for (auto* builder : {&replay, &check}) {
+            builder->build(*state, b);
+            CHECK(builder->indexed_triangles() && a.moving == b.moving);
+            CHECK(a.vertices.size() == b.vertices.size() && a.backs.size() == b.backs.size());
+            CHECK(!memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(R3DVertex)));
+            CHECK(!memcmp(a.backs.data(), b.backs.data(), a.backs.size() * sizeof(R3DVertex)));
+            CHECK(builder->meshes().size() == 1 && builder->meshes().hits() == frame * 2 - 1);
+        }
+    }
+    CHECK(!reference.meshes().size() && !reference.meshes().hits());
+    replay.set_vrom(rom.data(), rom.size());
+    CHECK(replay.meshes().size() == 1);
+    auto other = rom;
+    replay.set_vrom(other.data(), other.size());
+    CHECK(!replay.meshes().size() && !replay.meshes().hits());
+    auto ram = test_frame();
+    replay.build(*ram.state(4), b);
+    CHECK(b.vertices.size() == 12 && !replay.meshes().size());
+    return 0;
+}
+
+
 // A native scene supplies its own model transforms in a full-size viewport.
 static int check_native() {
     auto memory = test_frame();
@@ -531,6 +586,7 @@ static int check_world() {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--mesh-motion")) return check_mesh_motion();
     if (argc == 2 && !strcmp(argv[1], "--world")) return check_world();
     if (argc == 2 && !strcmp(argv[1], "--output"))
         return check_output(false, false) || check_output(true, false) || check_output(true, true);

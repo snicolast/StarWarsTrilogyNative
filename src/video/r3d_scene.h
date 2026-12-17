@@ -13,6 +13,7 @@
 #include "r3d_state.h"
 #include "r3d_world.h"
 #include "copy_pairing.h"
+#include "scene/r3d_draw_list.h"
 #include "scene/world_history.h"
 #include "vertex_motion.h"
 
@@ -150,12 +151,17 @@ public:
     R3DSceneBuilder();
     bool fast_copy_pairing() const { return copies_.fast(); }
     bool compact_world() const { return world_.compact_history(); }
+    bool triangle_motion() const { return triangles_; }
+    bool indexed_triangles() const { return motion_.indexed_triangles(); }
+    bool batch_motion() const { return triangles_ && motion_.batch_triangles(); }
+    const model3_mesh::Cache& meshes() const { return meshes_; }
     bool direct_emit() const { return direct_emit_; }
     void set_vrom(const uint8_t* data, size_t size) {
         if (data == vrom_ && size / 4 == vrom_words_) return;
         vrom_ = data;
         vrom_words_ = size / 4;
         vrom_mask_ = vrom_words_ && !(vrom_words_ & (vrom_words_ - 1)) ? vrom_words_ - 1 : 0;
+        meshes_.bind(data, size);
         index_tunnel_joins();
     }
     void build(const R3DFrameState& state, R3DScene& out);
@@ -199,13 +205,6 @@ private:
         float model_scale = 1, alpha = 1;
         bool no_cull = false;
     };
-    struct PrevVertex {
-        float pos[3] = {0, 0, 0};
-        float nrm[3] = {0, 0, 0};
-        float shade = 0;
-        uint16_t u = 0, v = 0;
-    };
-
     void viewport(uint32_t addr, int depth);
     void node(uint32_t addr, const Mat& m, Attribs a, int depth);
     void node_ptr(uint32_t ptr, const Mat& m, const Attribs& a, int depth);
@@ -214,17 +213,13 @@ private:
     void view_models(const R3DViewport& v);
     void native_items();
     void native_fixed(R3DScene& out);
-    struct TunnelFix {
-        uint32_t word;
-        bool x, z;
-    };
-    std::vector<TunnelFix> tunnel_fixes_;
+    std::vector<uint32_t> tunnel_fixes_;   // sorted VROM word offsets
     void index_tunnel_joins();
     uint32_t model_word(uint32_t addr) const;
     Mat matrix(uint32_t index) const;
     void link_previous(R3DScene& out, bool tracked);
     model3_motion::VertexMotion motion_;
-    bool direct_emit_;
+    bool direct_emit_, triangles_;
     uint32_t instance_key(uint32_t model_addr);
 
     R3DStateReader rd_;   // the frame being built
@@ -235,7 +230,10 @@ private:
     uint32_t matrix_base_ = 0, lod_base_ = 0;
     uint32_t color_table_ = 0x400;
     Mat coord_sys_{};
-    PrevVertex prev_[4];
+    model3_mesh::Corners prev_{};
+    model3_mesh::Cache meshes_;
+    model3_mesh::Options mesh_options_ = model3_mesh::environment_options(model3_mesh::Mode::Replay);
+    model3_mesh::DrawList draws_;   // diagnostics only
     std::unordered_set<uint32_t> visited_viewports_;
     bool remove_letterbox_ = true;
     // Interpolation: every vertex gets a key (scene path + model instance +

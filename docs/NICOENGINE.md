@@ -49,8 +49,8 @@ with the path to your SWT project.
 NicoEngine.exe "C:\Games\StarWarsTrilogyNative" --play --set swt_phase=3
 ```
 
-The values are 0 for the cabinet, 1–3 for Yavin, 4–6 for Hoth, 7–9 for
-Endor, 10–12 for the second space stage and 13–14 for the duels.
+The values are 0 for the cabinet, 1â€“3 for Yavin, 4â€“6 for Hoth, 7â€“9 for
+Endor, 10â€“12 for the second space stage and 13â€“14 for the duels.
 `SWT_DEBUG_MENU` controls the standalone menu only.
 
 ## Motion Smooth
@@ -63,18 +63,37 @@ models across viewports and handles native scenes. The standalone build
 reads `model3/kit.cmake`. The module requests `motion` in
 `src/engine/nico_game.cmake`. Both keep SWT's scene builder.
 
-Since NicoEngine 6a291b6 (#196) the pin also brings the engine renderer's
-optional vertex upload reuse (`NICO_R3D_REUSE_UPLOADS`). It does not reach
-`StarWarsTrilogy.exe`, which still draws with its own renderer, and
-`nico_swt.dll` leaves it to the engine that hosts it, which keeps it off
-unless started with `NICO_R3D_REUSE_UPLOADS=1`. SWT's builder reads every
-model directly: it does not use the engine's Real3D mesh cache.
+### Triangle history and linking (on by default)
 
-SWT pins NicoEngine `681041b` (#223). Both builds still call
-`VertexMotion::link_polygons`, which indexes the first corner of each
-polygon. The kit's triangle index and triple linking only apply to
-`link_vertices`. Neither `NICO_R3D_MOTION_TRIANGLES` nor
-`NICO_R3D_LINK_TRIPLES` changes SWT. SWT keeps its world tracker.
+Both builds use NicoEngine `681041b` (#223). `VertexMotion::link_vertices`
+indexes each complete triangle and links its three corners together when
+the previous frame also has a triangle index. The kit validates the keys
+and falls back to individual lookups for irregular input. Visible and
+hidden faces share a single history.
+
+Set `NICO_R3D_LINK_TRIPLES=0` to keep the triangle index but process each
+corner individually. `NICO_R3D_MOTION_TRIANGLES=0` restores SWT's previous
+`link_polygons` path, including the joined key buffer. Each builder reads
+both switches once. Clear them or set them to `1` to restore the defaults.
+
+### VROM mesh cache (on by default)
+
+Both builds compile `model3/scene/r3d_mesh.cpp`. Each builder caches decoded
+VROM geometry until the ROM binding changes. Placement, colour, textures,
+culling and motion keys are resolved for each draw. The last polygon still
+supplies corners to the next model. Polygon RAM, models borrowing corners
+from a previous model and Echo Base lists with wall or cable corrections
+are decoded live. The standalone game rejects hidden one-sided faces before
+transforming the remaining corners. The module keeps them for motion.
+
+Clear `NICO_R3D_MESH` for silent replay. Set it to `off` to decode live,
+`check` to compare live geometry with cached polygons, or `replay` to log
+cache use during replay. The `scene_mesh_motion` test compares visible
+and hidden vertices across all three paths and checks cache invalidation.
+
+GPU upload reuse (`NICO_R3D_REUSE_UPLOADS`) is a separate option on the
+NicoEngine host. It defaults to off and does not affect the standalone
+renderer.
 
 ### Compact world history (on by default)
 
@@ -101,8 +120,8 @@ and `1` select fast pairing. Other values select the reference path.
 
 In both modes SWT then recovers scenery that changes viewport on Hoth.
 Only VROM models qualify. Polygon RAM can hold a different object on the
-next frame (#80). SWT applies the completed map once to the joined visible
-and hidden corner keys, then saves the corrected instances for the next
+next frame (#80). SWT applies the completed map once to each stream of
+visible and hidden corner keys, then saves the corrected instances for the next
 frame. An empty frame clears the history. The `scene_copy_pairing` test
 covers both modes with and without hidden faces.
 
