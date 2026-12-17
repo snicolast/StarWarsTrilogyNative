@@ -65,6 +65,11 @@ float float16(uint32_t u) {
 }  // namespace
 
 R3DSceneBuilder::R3DSceneBuilder() {
+    // Silent replay normally skips the draw list. Profiling needs the mesh
+    // and instance IDs without enabling the diagnostic stderr log.
+    const char* prefix = std::getenv("NICO_R3D_PROFILE");
+    record_draws_ = mesh_options_.diagnostics ||
+                    (prefix && *prefix && mesh_options_.mode != model3_mesh::Mode::Off);
     model3::BuilderOption output("NICO_R3D_DIRECT_EMIT");
     model3::BuilderOption triangles("NICO_R3D_MOTION_TRIANGLES");
     triangles.prefer_enabled();
@@ -101,11 +106,13 @@ uint32_t R3DSceneBuilder::model_word(uint32_t addr) const {
 }
 
 void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
+    using model3_mesh::BuildStage;
+    profile_.begin();
+    draws_.begin(state.frame);
     rd_.reset(state);
     native_ = native_scene(state);
     out_ = &out;
     out.vertices.clear();
-    if (mesh_options_.diagnostics) draws_.begin(state.frame);
     if (direct_emit_) out.vertices.reserve(keys_.size());
     keys_.clear();
     back_keys_.clear();
@@ -129,12 +136,19 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     auto t0 = clock::now();
     viewport(0x800000, 0);
     auto t1 = clock::now();
+    profile_.walked();
     const bool tracked = world_.track(viewport_instances_, out);
     auto t2 = clock::now();
+    profile_.end_stage(BuildStage::World);
     // Draw order: priority 0..3, list order within a priority
     std::stable_sort(out.viewports.begin(), out.viewports.end(),
                      [](const R3DViewport& a, const R3DViewport& b) { return a.priority < b.priority; });
-    if (remove_letterbox_) r3d_strip_letterbox(out);
+    profile_.end_stage(BuildStage::Sort);
+    if (remove_letterbox_) {
+        r3d_strip_letterbox(out);
+        profile_.end_stage(BuildStage::Letterbox);
+    }
+    // SWT's screen pass includes world lighting, glows and sky as well as HUD.
     // Star Wars Trilogy: the shadows of C-3PO and R2-D2 on the floor at the
     // end of Hoth's base are the actors again, flattened onto the floor, in
     // a viewport with no light at all (black). r3d_share_world gives that
@@ -191,10 +205,12 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
         }
     }
     auto t3 = clock::now();
+    profile_.end_stage(BuildStage::Hud);
     link_previous(out, tracked);
     if (live_effects_) r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
     if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
+    profile_.finish(mesh_options_.mode, draws_, meshes_, viewport_instances_, out);
     if (mesh_options_.diagnostics) draws_.report(meshes_);
     if (live_effects_ && r3d_catalog_on()) r3d_catalog_frame(state.frame);
     stage_ms_[0] = ms(t0, t1), stage_ms_[1] = ms(t1, t2), stage_ms_[2] = ms(t2, t3), stage_ms_[3] = ms(t3, t4);
@@ -310,10 +326,13 @@ void R3DSceneBuilder::pair_copies() {
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
 void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
+    using model3_mesh::BuildStage;
     motion_.rigid.begin_frame(out.frame, tracked);
+    profile_.end_stage(BuildStage::Rigid);
     // A face can turn into view between frames. Pair both lists with the
     // same instance keys, including the remapping of repeated models.
     pair_copies();
+    profile_.end_stage(BuildStage::Copies);
     // Both meshes in a fade share the same node. Keep native scenes and
     // flattened models on SWT's normal vertex pairing path.
     for (const auto& v : out.viewports) {
@@ -321,6 +340,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
         for (const auto& in : viewport_instances_[v.build_index])
             if (in.lod && !in.flat) motion_.rigid.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
     }
+    profile_.end_stage(BuildStage::Rigid);
     auto scenery = [](const R3DVertex& v) {
         return (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
     };
@@ -330,6 +350,7 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
         keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
         out.moving = motion_.link_polygons(out, viewport_instances_, keys_, scenery).visible;
     }
+    profile_.end_stage(BuildStage::Link);
 }
 
 void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
@@ -1008,6 +1029,7 @@ void R3DSceneBuilder::index_tunnel_joins() {
 
 void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
     if (a.alpha <= 0) return;
+    const auto model_start = profile_.start_model();
     // Rotation part used for normals; normals are divided by the model scale
     float inv_scale = a.model_scale != 0 ? 1.0f / a.model_scale : 1.0f;
     uint32_t end = (addr & 0xFFFFFF) < 0x100000 ? 0x100000 : 0x1000000;
@@ -1131,6 +1153,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 float fog = float((h[6] >> 11) & 0x1F) / 16.0f;
                 float spec_coef = float(h[0] >> 26) / 63.0f;
 
+                const auto vertices_start = profile_.start_vertices();
                 // To view space
                 for (int i = 1; i < nverts; i++) M4::point(m.m, v[i].pos, out[i].pos);
                 for (int i = 0; i < nverts; i++) {
@@ -1146,6 +1169,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                     out[i].fog = fog;
                     out[i].spec = spec_coef;
                 }
+                profile_.end_vertices(vertices_start);
                 // Echo Base, the bend with cables on both walls. The panel
                 // starts at U=127 and its RAM overlay at 128. Filtering at
                 // either edge can pick up the dark end of the previous
@@ -1219,7 +1243,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
             std::fprintf(stderr, "SWT mesh mismatch at %06x, viewport %06x\n", start_addr, viewport_key_);
         }
     }
-    if (drawn && mesh_options_.diagnostics) {
+    if (drawn && record_draws_) {
         auto& draw = draws_.draws.emplace_back();
         draw.mesh = id;
         draw.viewport = uint32_t(viewport_instances_.size());
@@ -1273,4 +1297,5 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                             uint32_t(trans_.size()) - trans_from, out_->frame);
         }
     }
+    profile_.end_model(model_start);
 }

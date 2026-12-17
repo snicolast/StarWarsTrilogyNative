@@ -597,6 +597,8 @@ if(SWT_TESTS)
     # The ROM table written twice, in rom_zip.cpp and tools/model3_game.py: the same in both
     find_package(Python3 3.10 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME scene_profile COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scene_profile_test.py
+            ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:explosions_test>)
         add_test(NAME rom_table COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rom_table_test.py ${CMAKE_SOURCE_DIR})
     endif()
 endif()
