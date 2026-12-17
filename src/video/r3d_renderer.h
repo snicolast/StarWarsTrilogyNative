@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "dlss.h"
+#include "profile_csv.h"
 #include "r3d_raytrace.h"
 #include "r3d_scene.h"
 #include "sky_pack.h"
@@ -67,7 +68,9 @@ public:
     void add_native_images(const std::vector<RgbaImage>& images);
     void set_sky_coords(const uint32_t* coords);
 
-    void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
+    void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent, uint64_t image);
+    uint64_t scene_serial() const { return scene_serial_; }
+    float interpolation() const { return interp_; }
     // Dynamic resolution (DLAA and DLSS): the graphics card's time for an
     // image, in ms, it should stay within (a refresh of the screen; 0: none).
     // Where an image takes nearly all of it the 3D is drawn a little smaller
@@ -276,7 +279,15 @@ private:
     bool gpu_pending_ = false;
     bool gpu_ao_marked_ = false;       // this frame's ambient occlusion has its two marks
     void gpu_time_mark(VkCommandBuffer cmd, uint32_t index);
-    void gpu_time_report(uint32_t out_w, uint32_t out_h);
+    void gpu_time_report(uint32_t out_w, uint32_t out_h, bool last = false);
+    // One query pool, read at the next record() after the preceding fence.
+    nico::profile::Csv gpu_csv_{".gpu.csv",
+        "image,frame,serial,width,height,gpu_valid,gpu_ns,gpu_uploads_ns,gpu_rt_ns,gpu_shadows_ns,gpu_world_ns,gpu_ao_ns"};
+    struct QueryImage {
+        uint64_t image = 0, frame = 0, serial = 0;
+        uint32_t width = 0, height = 0;
+    } query_image_;
+    bool gpu_attempted_ = false;
     // Dynamic resolution: the share of the full 3D size drawn each way (1:
     // all of it), from the graphics card's time for the last images
     bool dynamic_resolution() const;

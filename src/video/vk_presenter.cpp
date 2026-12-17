@@ -552,6 +552,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
                 best_score = score;
                 gpu_ = g;
                 queue_family_ = q;
+                timestamp_bits_ = qs[q].timestampValidBits;
                 device_name_ = p.deviceName;
                 rendering_ext = by_extension;
                 software = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
@@ -995,7 +996,7 @@ void VkPresenter::frame(const RecordFn& record) {
     timing_.record += t2 - t1;
     timing_.present += t3 - t2;
     timing_.frames++;
-    last_ = {t_fence - t0, t1 - t_fence, t2 - t1, t3 - t2, id};
+    last_ = {t_fence - t0, t1 - t_fence, t2 - t1, t3 - t2, id, r};
     if (!in_wait_ && waiting_) {   // the owner's own picture: start-up's is gone, and its spinner
         waiting_ = false;
         spinner_.stop();

@@ -91,6 +91,7 @@ public:
     VkInstance instance() const { return instance_; }
     VkDevice device() const { return device_; }
     VkPhysicalDevice gpu() const { return gpu_; }
+    unsigned timestamp_bits() const { return timestamp_bits_; }
     VkQueue queue() const { return queue_; }
     VkCommandPool pool() const { return pool_; }
     VkFormat swap_format() const { return format_; }
@@ -137,6 +138,7 @@ public:
     struct LastFrame {
         double fence = 0, acquire = 0, record = 0, present = 0;
         uint64_t present_id = 0;
+        VkResult result = VK_NOT_READY;
     };
     const LastFrame& last_frame() const { return last_; }
     // VK_KHR_present_wait: blocks until the present with that id is on screen
@@ -187,6 +189,7 @@ private:
     VkPhysicalDevice gpu_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
     uint32_t queue_family_ = 0;
+    unsigned timestamp_bits_ = 0;
     VkQueue queue_ = VK_NULL_HANDLE;
     std::string device_name_;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;

@@ -398,6 +398,8 @@ option(GAME_IN_SOURCE_DIR "Link StarWarsTrilogy.exe into the project's folder in
 if(GAME_IN_SOURCE_DIR)
     set_target_properties(StarWarsTrilogy PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()
+# Reuse the engine's Vulkan timestamp arithmetic, keeping its renderer headers local.
+set_property(SOURCE src/video/r3d_renderer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${NICO_ENGINE_DIR}")
 target_include_directories(StarWarsTrilogy PRIVATE
     ${SHADER_OUT}
     ${NICO_ENGINE_DIR}/frame   # settings.h, controls.h (key_bindings.h)
@@ -597,6 +599,7 @@ if(SWT_TESTS)
     # The ROM table written twice, in rom_zip.cpp and tools/model3_game.py: the same in both
     find_package(Python3 3.10 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME presentation_report COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/presentation_report_test.py)
         add_test(NAME scene_profile COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scene_profile_test.py
             ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:explosions_test>)
         add_test(NAME rom_table COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rom_table_test.py ${CMAKE_SOURCE_DIR})

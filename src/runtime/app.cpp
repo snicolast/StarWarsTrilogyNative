@@ -726,10 +726,17 @@ int main(int argc, char** argv) {
     // The preparation thread (app_prep.h): the frames made ready ahead of time while interpolating
     FramePrep prep(builder, snapshots, composer);
     prep.start();
-    // SWT_FRAMELOG: a thread notes when each present reaches the screen
+    // Vulkan present IDs are optional. Give every recorded window image
+    // its own number, even in menus or when one scene spans several images.
+    nico::profile::Csv presents_csv(".present.csv",
+        "image,present_id,frame,serial,rendered,interp_ppm,loop_ns,returned_ns,fence_ns,acquire_ns,record_ns,present_ns,result_u32");
+    nico::profile::Csv waits_csv(".wait.csv", "present_id,ok,returned_ns");
+    uint64_t image_id = 0;
+    auto ns = [](double seconds) { return uint64_t(seconds * 1e9 + 0.5); };
+    // The waiter records a return time, not a physical scanout timestamp.
     std::atomic<uint64_t> presented_id{0};
     std::thread shown_waiter;
-    if (g_frame_log && presenter.can_wait_present())
+    if ((g_frame_log || waits_csv) && presenter.can_wait_present())
         shown_waiter = std::thread([&] {
             uint64_t next = 1;
             while (!prep.stopping()) {
@@ -737,8 +744,10 @@ int main(int argc, char** argv) {
                     Sleep(1);
                     continue;
                 }
-                if (presenter.wait_present(next, 100'000'000))
-                    frame_log("S %llu %.6f\n", (unsigned long long)next, qpc_seconds());
+                const bool ok = presenter.wait_present(next, 100'000'000);
+                const auto returned = qpc_seconds();
+                if (ok) frame_log("S %llu %.6f\n", (unsigned long long)next, returned);
+                if (waits_csv) waits_csv.row(next, ok, ns(returned));
                 next++;
             }
         });
@@ -1291,14 +1300,26 @@ int main(int argc, char** argv) {
         // whole window: the 3D image under it is not drawn. It was, at the
         // monitor's refresh rate with every effect on, for nobody to see (issue #90)
         const bool menu_covers = frontend.active() && !frontend.over_game() && ui.visible();
+        const bool rendered = !menu_covers || dogfight_unveil;
+        bool recorded = false;
         presenter.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
-            if (!menu_covers || dogfight_unveil) renderer.record(cmd, view, extent);   // (DOGFIGHT's first frames: under LOADING)
+            recorded = true;
+            ++image_id;
+            if (rendered) renderer.record(cmd, view, extent, image_id);   // (DOGFIGHT's first frames: under LOADING)
             ui.record(cmd, view, extent, menu_covers);
             if (toast_shown) toast_layer.record(cmd, view, extent);   // over the menus too: their backdrop is opaque
         });
         if (dogfight_unveil) unveil_presents++;
-        if (g_frame_log) {
-            const VkPresenter::LastFrame& f = presenter.last_frame();
+        // A resize can return before the callback and leave last_frame() stale.
+        const auto& f = presenter.last_frame();
+        if (recorded && presents_csv) {
+            presents_csv.row(image_id, f.present_id, rendered && built ? built->frame : 0,
+                             rendered ? renderer.scene_serial() : 0, rendered,
+                             rendered ? uint32_t(renderer.interpolation() * 1'000'000 + 0.5f) : 0,
+                             ns(loop_from), ns(qpc_seconds()), ns(f.fence), ns(f.acquire), ns(f.record),
+                             ns(f.present), uint32_t(f.result));
+        }
+        if (recorded && g_frame_log) {
             double t = interpolating && built ? std::clamp((shown_time - built->time) / frame_period + 1.0, 0.0, 1.0) : 1;
             frame_log("P %llu %.6f %.6f %.6f %.4f %llu %llu %.6f %d %d %.3f %d %.3f %.3f %.3f %.3f %.3f %.6f\n",
                       (unsigned long long)f.present_id, loop_from, display, shown_time, t,
@@ -1306,8 +1327,8 @@ int main(int argc, char** argv) {
                       latest ? latest->time : 0.0, int(take), int(shown != shown_before), scene_seconds * 1000,
                       tex_dirty_rows, f.fence * 1000, f.acquire * 1000, f.record * 1000, f.present * 1000,
                       (qpc_seconds() - loop_from) * 1000, lateness);
-            if (f.present_id) presented_id = f.present_id;
         }
+        if (recorded && (g_frame_log || waits_csv) && f.present_id) presented_id = f.present_id;
         if (!film.empty() && film_presents >= 4) {   // next snapshot of the sequence
             film_presents = 0;
             if (++film_pos >= film.size() || !load_snapshot(film[film_pos].c_str())) break;
