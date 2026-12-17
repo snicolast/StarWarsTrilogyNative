@@ -62,18 +62,16 @@ float float16(uint32_t u) {
     return std::ldexp(1.0f + float(u & 0x3FF) / 1024.0f, e);
 }
 
-inline float fixed_normal(uint32_t w) {   // 2.22 fixed point in bits 8-31
-    return float(int32_t(w) >> 8) / 4194304.0f;
-}
-
-inline float vertex_normal(uint32_t w) {   // signed byte in bits 0-7
-    return (2.0f * float(int8_t(w & 0xFF)) + 1.0f) / 255.0f;
-}
-
 }  // namespace
 
 R3DSceneBuilder::R3DSceneBuilder() {
     model3::BuilderOption output("NICO_R3D_DIRECT_EMIT");
+    model3::BuilderOption triangles("NICO_R3D_MOTION_TRIANGLES");
+    triangles.prefer_enabled();
+    triangles_ = triangles.enabled();
+    motion_.prefer_triangle_index();
+    motion_.prefer_batch_triangles();
+    copies_.prefer_fast();
     output.prefer_enabled();
     direct_emit_ = output.enabled();
 }
@@ -107,10 +105,8 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     native_ = native_scene(state);
     out_ = &out;
     out.vertices.clear();
-    // A fresh output may have no capacity yet. Last frame's keys still
-    // include the hidden faces appended by link_previous.
-    if (direct_emit_ && keys_.size() > back_keys_.size())
-        out.vertices.reserve(keys_.size() - back_keys_.size());
+    if (mesh_options_.diagnostics) draws_.begin(state.frame);
+    if (direct_emit_) out.vertices.reserve(keys_.size());
     keys_.clear();
     back_keys_.clear();
     out.backs.clear();
@@ -199,6 +195,7 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     if (live_effects_) r3d_swt_explosions(out, viewport_instances_);   // adds vertices: after the pairing
     if (native_ && view_drawn_) native_fixed(out);   // (so does this)
     auto t4 = clock::now();
+    if (mesh_options_.diagnostics) draws_.report(meshes_);
     if (live_effects_ && r3d_catalog_on()) r3d_catalog_frame(state.frame);
     stage_ms_[0] = ms(t0, t1), stage_ms_[1] = ms(t1, t2), stage_ms_[2] = ms(t2, t3), stage_ms_[3] = ms(t3, t4);
 }
@@ -273,17 +270,20 @@ void R3DSceneBuilder::pair_copies() {
         for (const auto& list : viewport_instances_)
             for (const R3DInstance& in : list) now_keys_[in.key] = true;
         recover(prev_keys_, now_keys_);
-        if (!rekey.empty()) model3_motion::remap_copy_runs(keys_, rekey);
+        if (!rekey.empty()) {
+            model3_motion::remap_copy_runs(keys_, rekey);
+            model3_motion::remap_copy_runs(back_keys_, rekey);
+        }
     } else {
         std::unordered_set<uint32_t> prev_keys, now_keys;
         for (const PrevInstance& p : prev_instances_) prev_keys.insert(p.key);
         for (const auto& list : viewport_instances_)
             for (const R3DInstance& in : list) now_keys.insert(in.key);
         recover(prev_keys, now_keys);
-        if (!rekey.empty()) {
+        auto remap = [&](std::vector<uint64_t>& stream) {
             uint32_t last = 0, to = 0;   // a model's vertices come together: one lookup per run
             bool have = false, found = false;
-            for (uint64_t& k : keys_) {
+            for (uint64_t& k : stream) {
                 uint32_t hi = uint32_t(k >> 32);
                 if (!have || hi != last) {
                     auto it = rekey.find(hi);
@@ -293,6 +293,10 @@ void R3DSceneBuilder::pair_copies() {
                 }
                 if (found) k = uint64_t(to) << 32 | (k & 0xFFFFFFFFull);
             }
+        };
+        if (!rekey.empty()) {
+            remap(keys_);
+            remap(back_keys_);
         }
     }
     prev_instances_.clear();
@@ -309,7 +313,6 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     motion_.rigid.begin_frame(out.frame, tracked);
     // A face can turn into view between frames. Pair both lists with the
     // same instance keys, including the remapping of repeated models.
-    keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
     pair_copies();
     // Both meshes in a fade share the same node. Keep native scenes and
     // flattened models on SWT's normal vertex pairing path.
@@ -318,9 +321,15 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
         for (const auto& in : viewport_instances_[v.build_index])
             if (in.lod && !in.flat) motion_.rigid.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
     }
-    out.moving = motion_.link_polygons(out, viewport_instances_, keys_, [](const R3DVertex& v) {
+    auto scenery = [](const R3DVertex& v) {
         return (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
-    }).visible;
+    };
+    if (triangles_) {
+        out.moving = motion_.link_vertices(out, viewport_instances_, keys_, back_keys_, scenery).visible;
+    } else {
+        keys_.insert(keys_.end(), back_keys_.begin(), back_keys_.end());
+        out.moving = motion_.link_polygons(out, viewport_instances_, keys_, scenery).visible;
+    }
 }
 
 void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
@@ -988,13 +997,13 @@ void R3DSceneBuilder::index_tunnel_joins() {
                 --other[axis];
                 return !owner.count(other);   // leave an exact match alone
             };
-            bool x = short_of(0), z = short_of(2);
-            if (x || z) tunnel_fixes_.push_back({p, x, z});
+            if (short_of(0)) tunnel_fixes_.push_back(p);
+            if (short_of(2)) tunnel_fixes_.push_back(p + 2);
         }
     };
     scan(kWalls, kWallEnd);
     scan(kCables, kCableEnd);
-    if (!tunnel_fixes_.empty()) tunnel_fixes_.push_back({UINT32_MAX, false, false});
+    if (!tunnel_fixes_.empty()) tunnel_fixes_.push_back(UINT32_MAX);
 }
 
 void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
@@ -1002,73 +1011,63 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
     // Rotation part used for normals; normals are divided by the model scale
     float inv_scale = a.model_scale != 0 ? 1.0f / a.model_scale : 1.0f;
     uint32_t end = (addr & 0xFFFFFF) < 0x100000 ? 0x100000 : 0x1000000;
-    int tex_w = 32, tex_h = 32;
-    float uv_scale = 1.0f / 8;
     uint32_t path = r3d_mix_key(addr, viewport_key_);
     uint64_t instance = uint64_t(instance_key(addr)) << 32;
     uint32_t drawn = 0;
     const uint32_t start_addr = addr;
-    static constexpr TunnelFix none{UINT32_MAX, false, false};
-    const TunnelFix* fix = &none;
+    static constexpr uint32_t none = UINT32_MAX;
+    const uint32_t* fix = &none;
     if (!tunnel_fixes_.empty() && ((addr >= kWalls && addr < kWallEnd) || (addr >= kCables && addr < kCableEnd))) {
-        auto it = std::lower_bound(tunnel_fixes_.begin(), tunnel_fixes_.end(), addr,
-                                   [](const TunnelFix& f, uint32_t word) { return f.word < word; });
-        fix = &*it;   // final sentinel stops the cursor after the last fix
+        // The sentinel stops the cursor after the last corrected word.
+        fix = &*std::lower_bound(tunnel_fixes_.begin(), tunnel_fixes_.end(), addr);
     }
     const uint32_t back_from = uint32_t(out_->backs.size()) - back_base_;
     uint32_t opaque_from = uint32_t(opaque_.size()), trans_from = uint32_t(trans_.size());
 
-    for (int guard = 0; guard < 65536; guard++) {
-        uint32_t h[7];
-        for (int i = 0; i < 7; i++) h[i] = model_word(addr + i);
-        if (h[6] == 0) break;
-        int nverts = (h[0] & 0x40) ? 4 : 3;
-        int shared = __popcnt(h[0] & 0xF);
-        if (addr + 7 + 4 * uint32_t(std::max(0, nverts - shared)) > end) break;
-
-        // Texture state of this polygon (affects reused vertices' UVs as well)
+    // The kit caches raw geometry. Echo Base walls and cables need
+    // position fixes while reading VROM, so decode those lists live.
+    using namespace model3_mesh;
+    const bool cacheable = mesh_options_.mode != Mode::Off && fix == &none && addr >= first_vrom;
+    const auto id = cacheable ? meshes_.find_or_decode(addr) : no_mesh;
+    const Mesh* mesh = id == no_mesh ? nullptr : &meshes_[id];
+    const bool replay = mesh && mesh_options_.mode == Mode::Replay;
+    const int limit = replay ? int(mesh->polygons.size()) : max_polygons;
+    size_t checked = 0;
+    bool matches = true;
+    Polygon live;
+    for (int guard = 0; guard < limit; guard++) {
+        const Polygon* polygon;
+        if (replay) {
+            polygon = &mesh->polygons[guard];
+        } else {
+            auto read = [&](uint32_t at) {
+                uint32_t word = model_word(at);
+                // Change only position bits, preserving the normal or shade.
+                if (at == *fix) {
+                    word += 0x100;
+                    ++fix;
+                }
+                return word;
+            };
+            if (read_polygon(addr, end, read, prev_, live) != Read::Face) break;
+            prev_ = live.corners;
+            if (mesh) {
+                matches &= checked < mesh->polygons.size() && live.same(mesh->polygons[checked]);
+                ++checked;
+            }
+            polygon = &live;
+        }
+        const auto& h = polygon->h;
+        const auto& v = polygon->corners;
+        const int nverts = polygon->count();
+        const float face[3] = {polygon->normal(0), polygon->normal(1), polygon->normal(2)};
         int wcode = (h[3] >> 3) & 7, hcode = h[3] & 7;
         if (wcode > 5) wcode = 0;
         if (hcode > 5) hcode = 0;
-        tex_w = 32 << wcode;
-        tex_h = 32 << hcode;
-        uv_scale = (h[1] & 0x40) ? 1.0f : 1.0f / 8;
-
-        bool smooth = h[1] & 0x08;
-        bool fixed_shading = (h[1] & 0x20) && !smooth;
-        bool specular = h[0] & 0x80;
-        float face[3] = {fixed_normal(h[1]), fixed_normal(h[2]), fixed_normal(h[3])};
-
-        PrevVertex v[4];
-        int j = 0;
-        for (int i = 0; i < 4; i++)
-            if ((h[0] >> i) & 1) v[j++] = prev_[i];
-        uint32_t p = addr + 7;
-        for (; j < nverts; j++) {
-            uint32_t x = model_word(p), y = model_word(p + 1), z = model_word(p + 2), t = model_word(p + 3);
-            if (p == fix->word) {
-                // Only the position bits. Keep the low byte (normal or shade).
-                if (fix->x) x += 0x100;
-                if (fix->z) z += 0x100;
-                ++fix;
-            }
-            p += 4;
-            v[j].pos[0] = float(int32_t(x) >> 8) / 2048.0f;
-            v[j].pos[1] = float(int32_t(y) >> 8) / 2048.0f;
-            v[j].pos[2] = float(int32_t(z) >> 8) / 2048.0f;
-            v[j].nrm[0] = vertex_normal(x);
-            v[j].nrm[1] = vertex_normal(y);
-            v[j].nrm[2] = vertex_normal(z);
-            v[j].shade = specular ? float(x & 0xFF) / 255.0f : vertex_normal(x);
-            v[j].u = uint16_t(t >> 16);
-            v[j].v = uint16_t(t & 0xFFFF);
-        }
-        if (!smooth)
-            for (int i = 0; i < nverts; i++) memcpy(v[i].nrm, face, 12);
-        for (int i = 0; i < 4; i++) prev_[i] = v[i];
-        addr = p;
-
-        bool last = h[1] & 0x04;
+        const int tex_w = 32 << wcode, tex_h = 32 << hcode;
+        const float uv_scale = (h[1] & 0x40) ? 1.0f : 1.0f / 8;
+        const bool fixed_shading = (h[1] & 0x20) && !(h[1] & 0x08);
+        const bool specular = h[0] & 0x80;
         bool discard = (h[0] & 0x300) == 0x300;
         if (!discard) {
             out_->polygons++;
@@ -1090,6 +1089,18 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
             if (h[0] & 0x200) alpha *= 0.5f;
             alpha = std::min(1.0f, alpha * a.alpha);
             if (alpha > 0) {
+                // Test the first corner before transforming the rest. The
+                // module still keeps hidden faces for the following frame.
+                R3DVertex out[4];
+                M4::point(m.m, v[0].pos, out[0].pos);
+                float fn[3];
+                M4::vec(m.m, face, fn);
+                float facing = out[0].pos[0] * fn[0] + out[0].pos[1] * fn[1] + out[0].pos[2] * fn[2];
+                bool double_sided = h[1] & 0x10;
+                if (facing > 0 && !double_sided && !keep_backs_) {
+                    if (polygon->last()) break;
+                    continue;
+                }
                 uint32_t color = r | g << 8 | b << 16 | uint32_t(alpha * 255.0f + 0.5f) << 24;
 
                 bool textured = h[6] & 0x400;
@@ -1121,9 +1132,8 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 float spec_coef = float(h[0] >> 26) / 63.0f;
 
                 // To view space
-                R3DVertex out[4];
+                for (int i = 1; i < nverts; i++) M4::point(m.m, v[i].pos, out[i].pos);
                 for (int i = 0; i < nverts; i++) {
-                    M4::point(m.m, v[i].pos, out[i].pos);
                     float n[3];
                     M4::vec(m.m, v[i].nrm, n);
                     for (int k = 0; k < 3; k++) out[i].nrm[k] = n[k] * inv_scale;
@@ -1140,17 +1150,14 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 // starts at U=127 and its RAM overlay at 128. Filtering at
                 // either edge can pick up the dark end of the previous
                 // repeat. Start both at the first texel centre instead.
-                // Match the 128x128 texture at (1280,1280) as RAM is reused.
-                if (textured && tex == 0x04A80500 && (start_addr == 0xD886DC || start_addr == 0xCA80)) {
+                // Check the panel texture as RAM is reused. The ceiling
+                // under the light uses (384,1152), the wall (1280,1280).
+                if (textured && (start_addr == 0xD886DC || start_addr == 0xCA80) &&
+                    (tex == 0x04A80500 || tex == 0x04A40180)) {
                     const float edge = start_addr == 0xD886DC ? 127.0f / 128 : 1.0f;
                     for (int i = 0; i < nverts; i++)
                         if (out[i].uv[0] == edge) out[i].uv[0] = 128.5f / 128;
                 }
-                // Back-face test with the face normal (spec 5.4)
-                float fn[3];
-                M4::vec(m.m, face, fn);
-                float facing = out[0].pos[0] * fn[0] + out[0].pos[1] * fn[1] + out[0].pos[2] * fn[2];
-                bool double_sided = h[1] & 0x10;
                 // A solid polygon with texture alpha goes to both passes: its
                 // solid texels are drawn opaque (and occlude by depth), the
                 // others translucent (spec 7.2)
@@ -1199,7 +1206,33 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 }
             }
         }
-        if (last) break;
+        if (polygon->last()) break;
+    }
+    if (replay) {
+        // RAM and uncached models can borrow the previous model's corners.
+        prev_ = mesh->polygons.back().corners;
+        addr = mesh->end;
+    } else if (mesh) {
+        ++draws_.checked;
+        if (!matches || checked != mesh->polygons.size() || addr != mesh->end) {
+            ++draws_.mismatches;
+            std::fprintf(stderr, "SWT mesh mismatch at %06x, viewport %06x\n", start_addr, viewport_key_);
+        }
+    }
+    if (drawn && mesh_options_.diagnostics) {
+        auto& draw = draws_.draws.emplace_back();
+        draw.mesh = id;
+        draw.viewport = uint32_t(viewport_instances_.size());
+        draw.instance = uint32_t(instances_.size());
+        std::copy_n(m.m, 16, draw.matrix);
+        draw.model_scale = a.model_scale;
+        draw.alpha = a.alpha;
+        draw.tex_x = a.tex_x;
+        draw.tex_y = a.tex_y;
+        draw.page = a.page;
+        draw.color_table = color_table_;
+        if (start_addr < first_vrom) ++draws_.ram;
+        else if (!mesh) ++draws_.fallback;
     }
     if (drawn) {   // world tracking: where this model is and how it is turned
         R3DInstance in{uint32_t(instance >> 32), addr, {}, {m.m[12], m.m[13], m.m[14]}, drawn,

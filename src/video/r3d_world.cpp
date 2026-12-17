@@ -3,18 +3,31 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <tuple>
 
+#include "builder_option.h"
 #include "r3d_scene.h"
 #include "../runtime/env_switches.h"
+
+R3DWorldTracker::R3DWorldTracker() {
+    model3::BuilderOption compact("NICO_R3D_WORLD_COMPACT");
+    compact.prefer_enabled();
+    if (compact.enabled()) history_.emplace<History<true>>();
+}
+
+bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& instances, R3DScene& out) {
+    return std::visit([&](auto& history) { return track_frame(instances, out, history); }, history_);
+}
 
 // Finds the viewport showing the game world and the camera position in a
 // fixed world frame, for the atmosphere. The orientation shared by most
 // of the drawn polygons is the world's; the camera position follows from
 // how the scenery models moved relative to it since the previous frame.
-bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out) {
+template<bool Compact>
+bool R3DWorldTracker::track_frame(const std::vector<std::vector<R3DInstance>>& viewport_instances, R3DScene& out,
+                                  History<Compact>& history) {
+    auto& [previous, scenery, scenery_models, seen_before, seen] = history;
     auto same_axes = [](const float* a, const float* b) {
         for (int i = 0; i < 9; i++)
             if (std::fabs(a[i] - b[i]) > 0.01f) return false;
@@ -37,7 +50,7 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
         };
         std::vector<Group> groups;
         for (size_t i = 0; i < list.size(); i++) {
-            uint32_t was = tracking_ && scenery_models_.count(list[i].model) ? 1 : 0;
+            uint32_t was = tracking_ && scenery_models.count(list[i].model) ? 1 : 0;
             bool found = false;
             for (auto& g : groups)
                 if (same_axes(list[g.first].axes, list[i].axes)) {
@@ -69,7 +82,7 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     // fade-in and the rim light. The scenery stays the world as long as most
     // of its models are still drawn with one orientation; a cut to another
     // place has other models, and the largest group wins again.
-    if (kept_vp >= 0 && kept_models >= 8 && kept_models * 2 >= scenery_models_.size() &&
+    if (kept_vp >= 0 && kept_models >= 8 && kept_models * 2 >= scenery_models.size() &&
         kept_polygons * 4 >= best_polygons) {
         best = kept_vp;
         best_polygons = kept_polygons;
@@ -78,18 +91,26 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     // Scenery models of this frame, by instance and by model (the n-th time
     // a model is drawn): the game sometimes rebuilds its display list in
     // another place, which changes every instance key at once
-    Scenery scenery;
-    scenery_models_.clear();
+    scenery.by_key.clear();
+    scenery.by_model.clear();
+    scenery_models.clear();
     if (best >= 0) {
-        std::unordered_map<uint32_t, uint32_t> seen;
+        std::conditional_t<Compact, std::monostate, std::unordered_map<uint32_t, uint32_t>> counts;
+        auto next_copy = [&](uint32_t model) {
+            if constexpr (Compact) {
+                return history.models[model]++;
+            } else {
+                history.models.insert(model);
+                return counts[model]++;
+            }
+        };
         for (const R3DInstance& in : viewport_instances[best])
             if (same_axes(in.axes, axes)) {
-                scenery_models_.insert(in.model);
                 Placement p;
                 memcpy(p.origin, in.origin, sizeof(p.origin));
                 memcpy(p.axes, in.axes, sizeof(p.axes));
                 scenery.by_key[in.key] = p;
-                scenery.by_model[r3d_mix_key(in.model, seen[in.model]++)] = p;
+                scenery.by_model[r3d_mix_key(in.model, next_copy(in.model))] = p;
             }
     }
     // A world is many models placed around the camera; the title screens and
@@ -110,7 +131,8 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     }
     if (best < 0 || best_polygons < 300 || models < min_models) {
         tracking_ = false;
-        scenery_prev_ = {};
+        previous.by_key.clear();
+        previous.by_model.clear();
         return false;
     }
     // World position of a point given in view space, with the given axes and camera
@@ -124,9 +146,9 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     // Most of them are fixed scenery and agree; the median ignores the ones
     // that move (animals, effects) or follow the camera (sky, the player's
     // vehicle), which would otherwise drag the fog along with the view.
+    size_t kept = 0;
     int agree = 0, common = 0;
-    auto estimate = [&](const std::unordered_map<uint32_t, Placement>& now_map,
-                        const std::unordered_map<uint32_t, Placement>& prev_map, float* cam) {
+    auto estimate = [&](const auto& now_map, const auto& prev_map, float* cam) {
         std::vector<float> est[3];
         for (auto& [k, o] : now_map) {
             auto prev = prev_map.find(k);
@@ -153,8 +175,10 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     memcpy(camera_was, camera_, sizeof(camera_was));
     if (tracking_) {
         float cam[3], cam2[3];
-        std::tie(agree, common) = estimate(scenery.by_key, scenery_prev_.by_key, cam);
-        auto [agree2, common2] = estimate(scenery.by_model, scenery_prev_.by_model, cam2);
+        std::tie(agree, common) = estimate(scenery.by_key, previous.by_key, cam);
+        // Continuity counts matching keys even when the model estimate wins.
+        if constexpr (Compact) kept = size_t(common);
+        auto [agree2, common2] = estimate(scenery.by_model, previous.by_model, cam2);
         if (agree2 > agree) {
             agree = agree2;
             common = common2;
@@ -194,85 +218,91 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     // and redraws (the camera swaying in a fight, display list blocks that
     // change order) must not dissolve again and again.
     R3DViewport& view = out.viewports[best];
-    size_t kept = 0;
-    for (auto& [k, p] : scenery.by_key) kept += scenery_prev_.by_key.count(k);
+    if constexpr (!Compact)
+        for (const auto& entry : scenery.by_key) kept += previous.by_key.count(entry.first);
     // Most models still where they were, by instance or by model: the game
     // also reorders its display list while the camera goes on (the plain
     // of stage 2 does it a couple of frames after adding a stretch), and
     // that must not cut short what is fading in
     bool continuous = !fresh && (kept * 2 >= scenery.by_key.size() || size_t(agree) * 2 >= scenery.by_key.size());
-    const uint64_t frame = out.frame, memory = 120;
-    if (fresh) seen_.clear();   // the camera position starts over: old places no longer match
-    std::unordered_map<uint32_t, std::vector<Seen>> seen;
+    // SWT normally leaves the fade off: swapped planet and Death Star pieces
+    // would dissolve from black. Only the fade needs the 120-frame history.
+    static const bool appear_fade = swt_env_on("SWT_APPEAR_FADE");
     size_t appearing = 0;
-    for (const R3DInstance& in : viewport_instances[best]) {
-        if (!same_axes(in.axes, axes)) continue;
-        Seen now;
-        to_world(axes, camera_, in.origin, now.world);
-        now.frame = frame;
-        now.fade = 0;
-        // The camera estimate wobbles by about 1% of the distance
-        float d = std::sqrt(in.origin[0] * in.origin[0] + in.origin[1] * in.origin[1] + in.origin[2] * in.origin[2]);
-        float tolerance = 2.0f + 0.025f * d;
-        const Seen* match = nullptr;
-        auto it = seen_.find(in.model);
-        if (it != seen_.end())
-            for (const Seen& s : it->second)
-                if (frame - s.frame <= memory &&
-                    std::fabs(s.world[0] - now.world[0]) + std::fabs(s.world[1] - now.world[1]) +
-                            std::fabs(s.world[2] - now.world[2]) < tolerance &&
-                    (!match || s.frame > match->frame))
-                    match = &s;
-        // Drawn last frame through the same path but somewhere else: a prop
-        // that moves a little each frame is not new, while one that jumps
-        // is a piece of scenery the game took from behind the camera and put
-        // down again ahead (the plain of stage 2 recycles a fixed set of
-        // bushes and rocks along the way), which is new
-        bool prop = false;
-        if (auto prev = scenery_prev_.by_key.find(in.key); !match && prev != scenery_prev_.by_key.end()) {
-            float was[3];
-            to_world(prev->second.axes, camera_was, prev->second.origin, was);
-            prop = std::fabs(was[0] - now.world[0]) + std::fabs(was[1] - now.world[1]) + std::fabs(was[2] - now.world[2]) <
-                    30.0f + tolerance;
+    const bool remember_appearances = !Compact || appear_fade;
+    if (remember_appearances) {
+        const uint64_t frame = out.frame, memory = 120;
+        if (fresh) seen_before.clear();   // the camera position starts over: old places no longer match
+        seen.clear();
+        for (const R3DInstance& in : viewport_instances[best]) {
+            if (!same_axes(in.axes, axes)) continue;
+            Seen now;
+            to_world(axes, camera_, in.origin, now.world);
+            now.frame = frame;
+            now.fade = 0;
+            // The camera estimate wobbles by about 1% of the distance
+            float d = std::sqrt(in.origin[0] * in.origin[0] + in.origin[1] * in.origin[1] + in.origin[2] * in.origin[2]);
+            float tolerance = 2.0f + 0.025f * d;
+            const Seen* match = nullptr;
+            auto it = seen_before.find(in.model);
+            if (it != seen_before.end())
+                for (const Seen& s : it->second)
+                    if (frame - s.frame <= memory &&
+                        std::fabs(s.world[0] - now.world[0]) + std::fabs(s.world[1] - now.world[1]) +
+                                std::fabs(s.world[2] - now.world[2]) < tolerance &&
+                        (!match || s.frame > match->frame))
+                        match = &s;
+            // Drawn last frame through the same path but somewhere else: a prop
+            // that moves a little each frame is not new, while one that jumps
+            // is a piece of scenery the game took from behind the camera and put
+            // down again ahead (the plain of stage 2 recycles a fixed set of
+            // bushes and rocks along the way), which is new
+            bool prop = false;
+            if (auto prev = previous.by_key.find(in.key); !match && prev != previous.by_key.end()) {
+                float was[3];
+                to_world(prev->second.axes, camera_was, prev->second.origin, was);
+                prop = std::fabs(was[0] - now.world[0]) + std::fabs(was[1] - now.world[1]) + std::fabs(was[2] - now.world[2]) <
+                        30.0f + tolerance;
+            }
+            if (prop) {
+                // Not new
+            } else if (match) {
+                // Still fading in only if it was drawn without a break (a few game
+                // frames the scene builder skipped are not one)
+                if (continuous && frame - match->frame <= 15)
+                    now.fade = std::max(match->fade - float(frame - match->frame) / 30.0f, 0.0f);
+            } else if (continuous) {
+                if (d > 0.3f * far_) now.fade = 1;
+            }
+            seen[in.model].push_back(now);
+            if (now.fade <= 0 || !appear_fade) continue;
+            appearing++;
+            uint32_t code = uint32_t(now.fade * 255.0f + 0.5f) << R3D_FADE_IN_SHIFT;
+            for (uint32_t i = in.opaque[0]; i < in.opaque[1]; i++) out.vertices[view.opaque_first + i].flags |= code;
+            for (uint32_t i = in.trans[0]; i < in.trans[1]; i++) out.vertices[view.trans_first + i].flags |= code;
+            for (uint32_t i = in.back[0]; i < in.back[1]; i++) out.backs[view.back_first + i].flags |= code;
         }
-        if (prop) {
-            // Not new
-        } else if (match) {
-            // Still fading in only if it was drawn without a break (a few game
-            // frames the scene builder skipped are not one)
-            if (continuous && frame - match->frame <= 15)
-                now.fade = std::max(match->fade - float(frame - match->frame) / 30.0f, 0.0f);
-        } else if (continuous) {
-            if (d > 0.3f * far_) now.fade = 1;
-        }
-        seen[in.model].push_back(now);
-        // Star Wars Trilogy: off. Its big models (the planets, the Death Star)
-        // are built from pieces the game swaps as the camera moves, and each
-        // swapped piece faded in from the black of space as a hole
-        static const bool appear_fade = swt_env_on("SWT_APPEAR_FADE");
-        if (now.fade <= 0 || !appear_fade) continue;
-        appearing++;
-        uint32_t code = uint32_t(now.fade * 255.0f + 0.5f) << R3D_FADE_IN_SHIFT;
-        for (uint32_t i = in.opaque[0]; i < in.opaque[1]; i++) out.vertices[view.opaque_first + i].flags |= code;
-        for (uint32_t i = in.trans[0]; i < in.trans[1]; i++) out.vertices[view.trans_first + i].flags |= code;
-        for (uint32_t i = in.back[0]; i < in.back[1]; i++) out.backs[view.back_first + i].flags |= code;
+        // Keep the places not drawn this frame for a while
+        for (auto& [model, list] : seen_before)
+            for (const Seen& s : list) {
+                if (frame - s.frame > memory) continue;
+                auto& now = seen[model];
+                bool covered = false;
+                for (const Seen& n : now)
+                    if (std::fabs(s.world[0] - n.world[0]) + std::fabs(s.world[1] - n.world[1]) + std::fabs(s.world[2] - n.world[2]) <
+                        4.0f) {
+                        covered = true;
+                        if constexpr (Compact) break;
+                    }
+                if (!covered) now.push_back(s);
+            }
+        if constexpr (Compact) std::swap(seen_before, seen);
+        else seen_before = std::move(seen);
     }
-    // Keep the places not drawn this frame for a while
-    for (auto& [model, list] : seen_)
-        for (const Seen& s : list) {
-            if (frame - s.frame > memory) continue;
-            auto& now = seen[model];
-            bool covered = false;
-            for (const Seen& n : now)
-                if (std::fabs(s.world[0] - n.world[0]) + std::fabs(s.world[1] - n.world[1]) + std::fabs(s.world[2] - n.world[2]) <
-                    4.0f)
-                    covered = true;
-            if (!covered) now.push_back(s);
-        }
-    seen_ = std::move(seen);
 
     tracking_ = true;
-    scenery_prev_ = std::move(scenery);
+    if constexpr (Compact) std::swap(previous, scenery);
+    else previous = std::move(scenery);
 
     // Ground: median height of the upward-facing surfaces below the camera
     R3DViewport& v = out.viewports[best];
@@ -299,16 +329,21 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
     // away, are a tenth of its polygons), which would push the haze and the
     // fade-in of appearing scenery out to where nothing is
     std::vector<float> dists;
+    if constexpr (Compact) dists.reserve(v.opaque_count / 3);
     for (const R3DInstance& in : viewport_instances[best]) {
         if (!same_axes(in.axes, axes)) continue;
         for (uint32_t i = in.opaque[0]; i + 2 < in.opaque[1]; i += 3) {
             const float* p = out.vertices[v.opaque_first + i].pos;
-            dists.push_back(std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]));
+            float d2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+            // Squared distances have the same order. Only the percentile needs a root.
+            if constexpr (Compact) dists.push_back(d2);
+            else dists.push_back(std::sqrt(d2));
         }
     }
     if (!dists.empty()) {
         size_t k = dists.size() * 95 / 100;
         std::nth_element(dists.begin(), dists.begin() + k, dists.end());
+        if constexpr (Compact) dists[k] = std::sqrt(dists[k]);
         float f = std::max(dists[k], 50.0f);
         far_ = fresh || far_ <= 0 ? f : far_ + 0.05f * (f - far_);
     }
@@ -336,6 +371,6 @@ bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& viewpor
         printf("[fog] frame %llu camera %.1f %.1f %.1f ground %.1f (height %.1f) far %.0f agree %d/%d models %zu "
                "polygons %u grounds %zu appearing %zu\n",
                (unsigned long long)out.frame, camera_[0], camera_[1], camera_[2], ground_, camera_[1] - ground_, far_,
-               agree, common, scenery_prev_.by_key.size(), best_polygons, heights.size(), appearing);
+               agree, common, previous.by_key.size(), best_polygons, heights.size(), appearing);
     return continuous && agree >= 4 && agree * 3 >= common;
 }

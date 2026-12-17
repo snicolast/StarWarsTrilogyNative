@@ -169,6 +169,7 @@ if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/scene/viewport_pass.h")
     message(FATAL_ERROR "NicoEngine needs model3/scene/viewport_pass.h (use the pinned engine or a newer checkout)")
 endif()
 include("${NICO_ENGINE_DIR}/model3/kit.cmake")
+set(SWT_MESH_SOURCE "${NICO_ENGINE_DIR}/model3/scene/r3d_mesh.cpp")
 if(UNIX)
     # Linux and macOS share the SDL output in PLATFORM_SOURCES.
     list(FILTER NICO_KIT_SOUND_SOURCES EXCLUDE REGEX "/audio_out[.]cpp$")
@@ -372,6 +373,7 @@ add_executable(StarWarsTrilogy WIN32
     src/ui/frontend_settings.cpp
     src/ui/frontend_keys.cpp
     src/ui/frontend_flight.cpp
+    ${SWT_MESH_SOURCE}
     src/video/r3d_scene.cpp
     src/video/r3d_screen.cpp
     src/video/r3d_catalog.cpp
@@ -518,7 +520,7 @@ if(SWT_TESTS)
     add_executable(jtag_test tests/jtag_test.cpp ${NICO_ENGINE_DIR}/model3/board/jtag.cpp)
     add_executable(r3d_state_test tests/r3d_state_test.cpp)
     # Exercise the module scene builder and the engine adapter with synthetic scenes.
-    add_executable(explosions_test tests/explosions_test.cpp
+    add_executable(explosions_test tests/explosions_test.cpp ${SWT_MESH_SOURCE}
         src/video/r3d_scene.cpp src/video/r3d_world.cpp src/video/r3d_screen.cpp
         src/video/r3d_explosions.cpp src/video/r3d_catalog.cpp src/audio/explosion_sound.cpp
         src/runtime/env_switches.cpp ${NICO_ENGINE_DIR}/model3/view_backs.cpp
@@ -571,10 +573,14 @@ if(SWT_TESTS)
     add_test(NAME jtag COMMAND jtag_test)
     add_test(NAME r3d_state COMMAND r3d_state_test)
     add_test(NAME explosions COMMAND explosions_test)
+    add_test(NAME scene_mesh_motion COMMAND explosions_test --mesh-motion)
     add_test(NAME scene_backs COMMAND explosions_test --backs)
     add_test(NAME scene_copies COMMAND explosions_test --copies)
     add_test(NAME scene_copy_pairing COMMAND explosions_test --pairing)
     add_test(NAME scene_output COMMAND explosions_test --output)
+    add_test(NAME scene_world COMMAND explosions_test --world)
+    add_test(NAME scene_world_fade COMMAND explosions_test --world)
+    set_tests_properties(scene_world_fade PROPERTIES ENVIRONMENT "SWT_APPEAR_FADE=1")
     add_test(NAME scene_native COMMAND explosions_test --native)
     add_test(NAME scene_motion COMMAND explosions_test --wall)
     add_test(NAME scene_floor COMMAND explosions_test --floor)
@@ -607,6 +613,7 @@ if(WIN32 AND GEN_SOURCES)
     if(EXISTS ${NICO_ENGINE_DIR}/cmake/nico_game_module.cmake)
         include(${NICO_ENGINE_DIR}/cmake/nico_game_module.cmake)
         nico_model3_module(swt PROGRAM swt_program MUSASHI swt_musashi)
+        target_sources(nico_swt_adapter PRIVATE ${SWT_MESH_SOURCE})
     else()
         message(WARNING "No NicoEngine in ${NICO_ENGINE_DIR} (no cmake/nico_game_module.cmake): no module of the game for it")
     endif()
