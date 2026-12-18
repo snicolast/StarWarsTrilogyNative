@@ -65,16 +65,21 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `681041b` (#223). `VertexMotion::link_vertices`
+Both builds use NicoEngine `3356562` (#226). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
 hidden faces share a single history.
 
+SWT opts into fast linking in both builds. Each corner gets its previous
+position in one write. Fully rigid scenery skips the history lookup,
+but still saves its current positions for the next frame. Set
+`NICO_R3D_FAST_LINKS=0` to keep triangle batching with the original linker.
+
 Set `NICO_R3D_LINK_TRIPLES=0` to keep the triangle index but process each
 corner individually. `NICO_R3D_MOTION_TRIANGLES=0` restores SWT's previous
 `link_polygons` path, including the joined key buffer. Each builder reads
-both switches once. Clear them or set them to `1` to restore the defaults.
+all three switches once. Clear them or set them to `1` to restore the defaults.
 
 ### VROM mesh cache (on by default)
 

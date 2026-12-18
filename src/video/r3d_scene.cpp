@@ -76,6 +76,7 @@ R3DSceneBuilder::R3DSceneBuilder() {
     triangles_ = triangles.enabled();
     motion_.prefer_triangle_index();
     motion_.prefer_batch_triangles();
+    motion_.prefer_fast_links();
     copies_.prefer_fast();
     output.prefer_enabled();
     direct_emit_ = output.enabled();
