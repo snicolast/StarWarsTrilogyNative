@@ -372,14 +372,22 @@ static int check_mesh_motion() {
 #endif
     };
     CHECK(!set("NICO_R3D_MESH", "off") && !set("NICO_R3D_MOTION_TRIANGLES", "0"));
+    CHECK(!set("NICO_R3D_FAST_LINKS", "1"));
     R3DSceneBuilder reference;
-    CHECK(!reference.triangle_motion());
+    CHECK(!reference.triangle_motion() && !reference.fast_links());
     CHECK(!set("NICO_R3D_MESH", "") && !set("NICO_R3D_MOTION_TRIANGLES", "") && !set("NICO_R3D_LINK_TRIPLES", ""));
+    CHECK(!set("NICO_R3D_FAST_LINKS", ""));
     R3DSceneBuilder replay;
-    CHECK(replay.triangle_motion() && replay.batch_motion());
+    CHECK(replay.triangle_motion() && replay.batch_motion() && replay.fast_links());
+    CHECK(!set("NICO_R3D_FAST_LINKS", "0"));
+    {
+        R3DSceneBuilder baseline;
+        CHECK(baseline.batch_motion() && !baseline.fast_links() && replay.fast_links());
+    }
+    CHECK(!set("NICO_R3D_FAST_LINKS", "1"));
     CHECK(!set("NICO_R3D_MESH", "check") && !set("NICO_R3D_LINK_TRIPLES", "0"));
     R3DSceneBuilder check;
-    CHECK(check.triangle_motion() && !check.batch_motion());
+    CHECK(check.triangle_motion() && !check.batch_motion() && !check.fast_links());
     std::vector<uint8_t> rom(VROM_WORDS * 4);
     auto memory = test_frame(VROM_MODEL, &rom);
     for (auto* b : {&reference, &replay, &check}) {

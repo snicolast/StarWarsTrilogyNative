@@ -154,6 +154,7 @@ public:
     bool triangle_motion() const { return triangles_; }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
     bool batch_motion() const { return triangles_ && motion_.batch_triangles(); }
+    bool fast_links() const { return batch_motion() && motion_.fast_links(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     bool direct_emit() const { return direct_emit_; }
     void set_vrom(const uint8_t* data, size_t size) {
