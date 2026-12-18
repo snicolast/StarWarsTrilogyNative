@@ -226,6 +226,12 @@ void r3d_widen_screen_fills(R3DScene& out, float wide) {
             std::vector<uint8_t> fill(count / 3, 0);
             for (uint32_t t = 0; t + 2 < count; t += 3) {
                 const R3DVertex* tri = &out.vertices[first + t];
+                // World fills must be at the back. Reject nearer triangles before
+                // projecting them, but keep the shared-edge pass for the other half.
+                if (world) {
+                    const float nearest = std::min({-tri[0].pos[2], -tri[1].pos[2], -tri[2].pos[2]});
+                    if (!(nearest >= 0.98f * deepest)) continue;
+                }
                 float b[4];
                 if (!screen_bbox(v, tri, b)) continue;
                 bool across = b[0] <= v.x + 2 && b[2] >= v.x + v.w - 2;
@@ -233,11 +239,7 @@ void r3d_widen_screen_fills(R3DScene& out, float wide) {
                 const float* n = tri[0].nrm;
                 float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
                 bool backdrop = across && (b[1] <= v.y + 2 || b[3] >= v.y + v.h - 2) && nl > 0 && std::fabs(n[2]) > 0.95f * nl;
-                if (world) {
-                    float nearest = std::min({-tri[0].pos[2], -tri[1].pos[2], -tri[2].pos[2]});
-                    fill[t / 3] = backdrop && nearest >= 0.98f * deepest;
-                } else
-                    fill[t / 3] = full || backdrop;
+                fill[t / 3] = world ? backdrop : full || backdrop;
             }
             auto same = [](const R3DVertex& a, const R3DVertex& b) {
                 return a.pos[0] == b.pos[0] && a.pos[1] == b.pos[1] && a.pos[2] == b.pos[2];

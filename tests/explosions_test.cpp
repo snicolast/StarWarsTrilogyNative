@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "game_scene.h"
+#include "r3d_screen.h"
 #include "live_game.h"
 #include "explosion_sound.h"
 #include "native_images.h"
@@ -593,7 +594,48 @@ static int check_world() {
     return 0;
 }
 
+// The sky can share a world with foreground geometry in another pass.
+// Keep the other half of a quad even when it fails the depth test itself.
+static int check_screen_fills() {
+    auto vertex = [](float x, float y, float depth) {
+        R3DVertex v{};
+        v.pos[0] = x;
+        v.pos[1] = y;
+        v.pos[2] = -depth;
+        v.nrm[2] = 1;
+        return v;
+    };
+    for (bool shared : {false, true}) {
+        R3DScene scene;
+        R3DViewport v{};
+        v.proj[0] = v.proj[5] = v.proj[15] = 1;
+        v.world = !shared;
+        v.shares_world = shared;
+        v.opaque_count = v.trans_first = 6;
+        v.trans_count = 3;
+        scene.viewports.push_back(v);
+        scene.vertices = {
+            vertex(-1, -1, 98), vertex(1, -1, 98), vertex(-1, 1, 98),
+            vertex(-1, 1, 98), vertex(1, -1, 98), vertex(1, 1, 97),
+            vertex(-1, -1, 100), vertex(1, -1, 100), vertex(-1, 1, 97),
+        };
+        const auto original = scene.vertices;
+        r3d_widen_screen_fills(scene, 1);
+        for (size_t i = 0; i < original.size(); ++i) CHECK(scene.vertices[i].pos[0] == original[i].pos[0]);
+        r3d_widen_screen_fills(scene, 2);
+        for (size_t i = 0; i < original.size(); ++i)
+            CHECK(scene.vertices[i].pos[0] == original[i].pos[0] * (i < 6 ? 2 : 1));
+        // The flat overlay uses the whole viewport regardless of depth.
+        scene.vertices = original;
+        scene.viewports[0].world = scene.viewports[0].shares_world = false;
+        r3d_widen_screen_fills(scene, 2);
+        for (size_t i = 0; i < original.size(); ++i) CHECK(scene.vertices[i].pos[0] == original[i].pos[0] * 2);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--screen-fills")) return check_screen_fills();
     if (argc == 2 && !strcmp(argv[1], "--mesh-motion")) return check_mesh_motion();
     if (argc == 2 && !strcmp(argv[1], "--world")) return check_world();
     if (argc == 2 && !strcmp(argv[1], "--output"))
