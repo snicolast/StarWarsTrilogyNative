@@ -11,6 +11,11 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[44] 2026-12-19
+- Motion Smooth uses less CPU time to match moving objects between frames
+- Widescreen backgrounds take less CPU time to draw
+- On Windows, launching from a shortcut or frontend now keeps your saves and settings in the game folder
+
 [43] 2026-12-17
 - Motion Smooth now uses the same NicoEngine optimizations as The Lost World and L.A. Machineguns
 - The game reuses 3D models between frames to reduce CPU work
