@@ -13,6 +13,7 @@
 
 #include "render/dlss.h"
 #include "render/dynamic_resolution.h"
+#include "render/temporal_sampling.h"
 #include "profile_csv.h"
 #include "render/vertex_upload.h"
 #include "r3d_raytrace.h"
@@ -43,7 +44,7 @@ public:
               int dlss_model = 0);
     int msaa_samples() const { return int(samples_); }
     bool dlaa_active() const { return dlaa_.ready(); }
-    bool dlss_upscaling() const { return dlaa_.ready() && upscale_ > 1.0f; }
+    bool dlss_upscaling() const { return dlaa_.ready() && sampling_.upscale() > 1.0f; }
     int dlss_preset() const { return dlss_preset_; }   // the NGX preset in use (dlss::PRESET_*), 0 without DLSS
     // Backdrop picture slots this GPU can bind (1 = none: no procedural skies)
     uint32_t overlay_slots() const { return overlay_slots_; }
@@ -299,14 +300,12 @@ private:
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;
-    float upscale_ = 1.0f;         // DLSS: the 3D is drawn this many times smaller than it is shown (1: DLAA, or no DLSS)
-    uint32_t jitter_phases_ = 8;   // 8 per output pixel: 8 x upscale_^2 (8 DLAA, 18 QUALITY ... 72 ULTRA PERFORMANCE)
+    nico::TemporalSampling sampling_;
     int dlss_preset_ = 0;          // NGX's render preset (dlss::PRESET_*), 0 without DLSS
     float light_gain_ = 1.0f;   // the --light-gain multiplier
     bool motion_pass_ = false;   // pipelines and targets carry motion vectors (DLAA started)
     VkImageView composed_view_ = VK_NULL_HANDLE;   // 3D image the composition samples
-    uint64_t scene_serial_ = 0, drawn_serial_ = 0, jitter_index_ = 0;
-    float drawn_interp_ = 1.0f;   // interpolation of the previously displayed image
+    uint64_t scene_serial_ = 0;
     Buffer texture_staging_, layer_staging_, vertices_;
     nico::VertexUpload<R3DVertex, R3DScene> vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
