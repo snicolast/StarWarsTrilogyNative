@@ -91,26 +91,11 @@ foreach(name compose)
     list(APPEND SHADER_HEADERS ${out})
 endforeach()
 
+include(cmake/nico_engine.cmake)
+
 # SDL3, for the gamepads only (no window, sound or rendering of its own; on
 # macOS and Linux the window, the mouse and keyboard and the sound too):
 # downloaded once at configure time and linked statically
-include(FetchContent)
-# SDL3, miniz, the HD pack and NicoEngine (third_party/deps.txt: file, URL, SHA256). build.bat
-# downloads them first into third_party/downloads (tools/get_deps.bat, with retries); a
-# copy there is used instead of the URL, so a file saved there by hand works too
-function(swt_dep name)
-    file(STRINGS ${CMAKE_SOURCE_DIR}/third_party/deps.txt line REGEX "^${name} ")
-    string(STRIP "${line}" line)
-    string(REGEX REPLACE "[ \t]+" ";" line "${line}")
-    list(GET line 1 file)
-    list(GET line 2 url)
-    list(GET line 3 hash)
-    if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/downloads/${file})
-        set(url ${CMAKE_SOURCE_DIR}/third_party/downloads/${file})
-    endif()
-    set(${name}_URL ${url} PARENT_SCOPE)
-    set(${name}_HASH SHA256=${hash} PARENT_SCOPE)
-endfunction()
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -139,28 +124,6 @@ FetchContent_Declare(SDL3
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(SDL3)
 
-# NicoEngine (third_party/deps.txt), whose code the game shares with The Lost
-# World: its controls' names and save/controls.ini (frame/settings.cpp: OPTIONS
-# > CONTROLS > KEYS, key_bindings.cpp), and the game's module for the engine
-# (the end of this file). Or from a checkout:
-#   cmake ... -DNICO_ENGINE_DIR=<a NicoEngine checkout>
-set(NICO_ENGINE_DIR "" CACHE PATH "A NicoEngine checkout (empty: downloaded at the commit in third_party/deps.txt)")
-file(TO_CMAKE_PATH "${NICO_ENGINE_DIR}" NICO_ENGINE_DIR)
-if(NOT NICO_ENGINE_DIR)
-    swt_dep(NicoEngine)
-    # (SOURCE_SUBDIR: a folder with no CMakeLists.txt, so only its sources are taken, not its project)
-    FetchContent_Declare(nicoengine
-        URL ${NicoEngine_URL}
-        URL_HASH ${NicoEngine_HASH}
-        DOWNLOAD_EXTRACT_TIMESTAMP FALSE
-        SOURCE_SUBDIR render/shaders)
-    FetchContent_MakeAvailable(nicoengine)
-    set(NICO_ENGINE_DIR ${nicoengine_SOURCE_DIR})   # (not in the cache: the next configure takes the commit fixed then)
-endif()
-if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
-    message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
-endif()
-message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
 # Compile only the matching full-screen passes from the pinned renderer.
 # Explicit names keep stale copies in an existing game folder out of the build.
 foreach(name compose.vert bloom.frag rays.frag ui.frag)
@@ -275,16 +238,16 @@ foreach(f ${NGX_FILES})
     endif()
 endforeach()
 if(WIN32 AND (DLSS_BRIDGE OR NOT MSVC))
-    set(DLSS_SOURCE src/video/dlss_loader.cpp)
+    set(DLSS_SOURCE ${NICO_ENGINE_DIR}/render/dlss_loader.cpp)
     set(DLSS_LIB "")
 elseif(NGX_OK AND WIN32)   # the SDK's .lib: Windows only
-    set(DLSS_SOURCE src/video/dlss.cpp)
+    set(DLSS_SOURCE ${NICO_ENGINE_DIR}/render/dlss.cpp)
     set(DLSS_LIB ${CMAKE_SOURCE_DIR}/third_party/ngx/lib/nvsdk_ngx_d.lib)
 else()
     if(NOT APPLE)
         message(STATUS "NVIDIA DLSS SDK not found in third_party/ngx: building without DLAA")
     endif()
-    set(DLSS_SOURCE src/video/dlss_stub.cpp)
+    set(DLSS_SOURCE ${NICO_ENGINE_DIR}/render/dlss_stub.cpp)
     set(DLSS_LIB "")
 endif()
 
@@ -302,7 +265,7 @@ if(UNIX AND NOT APPLE)
         ${LINUX_DIR}/splash_video_linux.cpp
         ${MAC_DIR}/mouse_confine_mac.cpp
         ${MAC_DIR}/audio_out_mac.cpp
-        src/video/dlss_stub.cpp
+        ${NICO_ENGINE_DIR}/render/dlss_stub.cpp
         src/ui/menu_music.cpp)
 elseif(APPLE)
     set(PLATFORM_SOURCES

@@ -1,9 +1,12 @@
 // Loads dlss_bridge.dll from next to this program the way the game does
 // (dlss_loader.cpp) and checks that the two sides understand each other.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 #include <cstdio>
 
-#include "dlss.h"
-#include "dlss_bridge.h"
+#include "render/dlss.h"
+#include "render/dlss_bridge.h"
 
 int main() {
     wchar_t path[MAX_PATH];

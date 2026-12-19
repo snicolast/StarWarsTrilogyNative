@@ -1,6 +1,6 @@
 // macOS: no NVIDIA GPU, so no DLAA (dlss.h). The renderer falls back to its
 // normal path as it does on any other GPU without it.
-#include "dlss.h"
+#include "render/dlss.h"
 
 namespace dlss {
 
