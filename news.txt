@@ -11,6 +11,9 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[45] 2026-12-19
+- Further optimized Motion Smooth to reduce CPU usage when tracking movement between frames
+
 [44] 2026-12-19
 - Motion Smooth uses less CPU time to match moving objects between frames
 - Widescreen backgrounds take less CPU time to draw
