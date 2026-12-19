@@ -49,8 +49,8 @@ with the path to your SWT project.
 NicoEngine.exe "C:\Games\StarWarsTrilogyNative" --play --set swt_phase=3
 ```
 
-The values are 0 for the cabinet, 1â€“3 for Yavin, 4â€“6 for Hoth, 7â€“9 for
-Endor, 10â€“12 for the second space stage and 13â€“14 for the duels.
+The values are 0 for the cabinet, 1–3 for Yavin, 4–6 for Hoth, 7–9 for
+Endor, 10–12 for the second space stage and 13–14 for the duels.
 `SWT_DEBUG_MENU` controls the standalone menu only.
 
 ## Motion Smooth
@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `3356562` (#226). `VertexMotion::link_vertices`
+Both builds use NicoEngine `81b7d37` (#229, SWT #213). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -224,6 +224,40 @@ means there was no corresponding sample. In particular, `--frames`
 can stop the process from the game thread with a query or wait pending.
 Use a measurement window inside the capture. Never interpret missing
 samples as zero elapsed time or a missed refresh.
+
+### Widescreen fills (phase 4F)
+
+When SWT widens a world or shared-world viewport, it checks the existing
+98 % depth cutoff before projecting a triangle (SWT #210), so near
+triangles are never projected just to be rejected. The shared-edge pass
+still widens both halves of a quad together, and overlays keep their
+full-screen and backdrop rules. Vertex buffers matched byte for byte on
+4,701 states in Yavin, Hoth and Endor at 4:3, 16:9 and 21:9.
+
+### Where SWT stands after the Motion Smooth block (19 December 2026)
+
+The Motion Smooth optimization block closed with SWT #213 and update 45.
+Both builds pin NicoEngine `81b7d37` and use every Real3D phase by default,
+fast links included, with SWT's own scene builder and camera tracking.
+
+Measured on the CPU, scene builder only, as each PR computed it from
+unrounded data. None of these is a frame rate, and none is chained with
+the engine's cumulative estimate for TLW and LAM:
+
+| Change | What is timed | Yavin | Hoth | Endor |
+| --- | --- | ---: | ---: | ---: |
+| NicoEngine #225, fast links (SWT #209) | `link_vertices` only | -11.7 % | -5.7 % | -4.8 % |
+| NicoEngine #229 (SWT #213) | full builder, mean of 4 medians | 5.909 to 5.787 ms (-2.06 %) | 0.962 to 0.921 ms (-4.20 %) | 0.944 to 0.904 ms (-4.23 %) |
+| Phase 4F (SWT #210), 16:9 / 21:9 | `r3d_widen_screen_fills` only | -26.3 / -20.7 % | -59.6 / -60.7 % | -56.4 / -56.3 % |
+
+Checks for #213: 29/29 tests; geometry, previous positions, movement counts
+and view parameters matched on 1,567 recorded states; 60 RGB frame pairs
+matched at 16:9 (interpolation 0.5 and 1.0, cinema effects off in Yavin);
+all 1,567 scene states reached the renderer in automated 120 Hz runs.
+
+`StarWarsTrilogy.exe` still draws with its own renderer; only the module
+draws with NicoEngine's `render/`. The next engine block (future work) is
+the renderer: general optimization, CPU/GPU transfers and modern hardware.
 
 ## The pieces
 
