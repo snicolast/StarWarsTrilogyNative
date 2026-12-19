@@ -32,13 +32,12 @@ add_subdirectory(third_party/glslang EXCLUDE_FROM_ALL)
 
 set(SHADER_DIR ${CMAKE_SOURCE_DIR}/src/video/shaders)
 set(SHADER_OUT ${CMAKE_BINARY_DIR}/shaders)
-file(GLOB SHADER_SOURCES ${SHADER_DIR}/*.vert ${SHADER_DIR}/*.frag ${SHADER_DIR}/*.comp)
 set(SHADER_HEADERS)
 set(SHADER_DEFINES)
 if(APPLE)
     set(SHADER_DEFINES -DPLATFORM_MAC)   # no ray tracing there: the shadow map and MSAA carry the picture
 endif()
-foreach(src ${SHADER_SOURCES})
+function(swt_shader src)
     get_filename_component(name ${src} NAME)
     string(REPLACE "." "_" var ${name})
     set(out ${SHADER_OUT}/${name}.h)
@@ -50,7 +49,10 @@ foreach(src ${SHADER_SOURCES})
         DEPENDS ${src} glslang-standalone
         DEPFILE ${out}.d
         COMMENT "Shader ${name}")
-    list(APPEND SHADER_HEADERS ${out})
+    set(SHADER_HEADERS ${SHADER_HEADERS} "${out}" PARENT_SCOPE)
+endfunction()
+foreach(name r3d.vert r3d.frag ao.frag ao_apply.frag compose.frag)
+    swt_shader("${SHADER_DIR}/${name}")
 endforeach()
 # Again with the ray traced effects (sun shadows, ambient occlusion), for GPUs
 # with ray queries: r3d_rt.frag.h, ao_rt.frag.h
@@ -88,7 +90,6 @@ foreach(name compose)
         COMMENT "Shader ${name}.frag (no descriptor indexing)")
     list(APPEND SHADER_HEADERS ${out})
 endforeach()
-add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
 
 # SDL3, for the gamepads only (no window, sound or rendering of its own; on
 # macOS and Linux the window, the mouse and keyboard and the sound too):
@@ -160,6 +161,13 @@ if(NOT EXISTS ${NICO_ENGINE_DIR}/frame/settings.cpp)
     message(FATAL_ERROR "No NicoEngine in NICO_ENGINE_DIR (${NICO_ENGINE_DIR})")
 endif()
 message(STATUS "NicoEngine: ${NICO_ENGINE_DIR}")
+# Compile only the matching full-screen passes from the pinned renderer.
+# Explicit names keep stale copies in an existing game folder out of the build.
+foreach(name compose.vert bloom.frag rays.frag ui.frag)
+    swt_shader("${NICO_ENGINE_DIR}/render/shaders/${name}")
+endforeach()
+add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
+
 # Use the pinned kit's source and include lists for the standalone build.
 # The module selects the same board, sound and motion in nico_game.cmake.
 if(NOT EXISTS "${NICO_ENGINE_DIR}/model3/motion/vertex_motion.h")

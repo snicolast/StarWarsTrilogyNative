@@ -139,6 +139,19 @@ the medians were 105.1 and 43.1 ms. The driver can still reuse previous
 work. These measurements describe pipeline preparation only. They do
 not predict first-run compilation, total launch time or in-game FPS.
 
+### Shared shaders (phase 5C)
+
+The standalone build takes the full-screen triangle (`compose.vert`),
+bloom filter (`bloom.frag`), light shafts (`rays.frag`) and menu overlay
+(`ui.frag`) from NicoEngine's `render/shaders`. The game still compiles
+them with its own glslang target and platform defines. The generated
+header names and SPIR-V are unchanged from SWT #217 at engine `68318e2`.
+
+The world, ambient occlusion and final composition shaders remain in
+`src/video/shaders`. They depend on SWT's scene layout and material flags.
+List new game shaders explicitly in CMake so old local copies left by
+an update cannot override shared sources.
+
 ### Compact world history (on by default)
 
 Both builds use the kit's reusable `FrameTable` storage in SWT's own world
@@ -301,7 +314,8 @@ all 1,567 scene states reached the renderer in automated 120 Hz runs.
 
 `StarWarsTrilogy.exe` still draws with its own renderer; only the module
 uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
-with the executable while keeping the game's scene layout and shaders.
+with the executable. Phase 5B shares pipeline creation and 5C shares
+four shaders. The game keeps its own scene layout.
 
 ## The pieces
 
