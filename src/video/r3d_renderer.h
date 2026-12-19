@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "render/dlss.h"
+#include "render/dynamic_resolution.h"
 #include "profile_csv.h"
 #include "render/vertex_upload.h"
 #include "r3d_raytrace.h"
@@ -76,7 +77,7 @@ public:
     // image, in ms, it should stay within (a refresh of the screen; 0: none).
     // Where an image takes nearly all of it the 3D is drawn a little smaller
     // for a while, and DLSS brings it to the full size
-    void set_gpu_budget(float ms) { gpu_budget_ms_ = ms; }
+    void set_gpu_budget(float ms) { resolution_.set_budget(ms); }
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
     // true: 2D layers upscaled with xBR; false: plain square pixels
     void set_smooth_2d(bool smooth) { smooth_2d_ = smooth; }
@@ -284,15 +285,8 @@ private:
         uint64_t vertex_bytes = 0, reused_bytes = 0, vertex_copy_ns = 0;
     } query_image_;
     bool gpu_attempted_ = false;
-    // Dynamic resolution: the share of the full 3D size drawn each way (1:
-    // all of it), from the graphics card's time for the last images
     bool dynamic_resolution() const;
-    void update_dynamic_scale(double gpu_ms);
-    float gpu_budget_ms_ = 0.0f;
-    float dyn_scale_ = 1.0f;
-    float dyn_min_ = 0.7f;        // the smallest share: 70%, or more where DLSS takes no less (record)
-    double dyn_fixed_ms_ = 2.0;   // the time that does not shrink with the size drawn (DLSS, composition)
-    int dyn_calm_ = 0;   // images in a row with room to spare
+    nico::DynamicResolution resolution_;
     Image rays_a_, rays_b_;            // light shafts: mask, then smeared towards the sun (quarter size)
     VkDescriptorSet rays_set_ = VK_NULL_HANDLE;   // source: rays_a_
     Image diff_a_, diff_b_;            // diffusion (BLOOM): the picture behind the HUD, blurred, quarter size

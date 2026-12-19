@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `9f296ef` (#232). `VertexMotion::link_vertices`
+Both builds use NicoEngine `98736ec` (#233). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -165,8 +165,8 @@ MSVC builds with the NGX SDK can link `render/dlss.cpp` directly. The
 standalone DLL target wraps the same implementation in SWT's
 `src/video/dlss_bridge.cpp`. The existing NicoLauncher DLL still uses
 ABI 4. Linux and SDK-free builds use the engine stub. macOS keeps its
-own fallback. The game still chooses the rendering mode, dynamic
-resolution and motion vectors.
+own fallback. The game still chooses the rendering mode and supplies
+the motion vectors.
 
 Run `python tools/check_dlss_bridge.py` to check the launcher DLL's ABI.
 The script reads the pinned engine header from a verified local ZIP or
@@ -176,6 +176,25 @@ engine pin, review changes to `render/dlss.cpp` as well as the ABI.
 For pixel comparisons, set `SWT_DYNRES_SCALE=1` and check the recorded
 input dimensions. Adaptive resolution can vary even between runs of
 the same executable.
+
+### Shared dynamic resolution (phase 5E)
+
+The standalone renderer uses NicoEngine's `render/dynamic_resolution.h`
+for DLSS and DLAA. The controller chooses the size to draw within the
+allocated input and adjusts the scale from GPU time. It respects the
+minimum input accepted by NGX and derives height from the rounded width.
+
+SWT still supplies the frame budget, checks the active motion pass and
+reads the GPU timestamps. It chooses the current image size before
+processing the previous GPU sample, so that sample affects the next
+image. The engine viewer reads the sample before choosing the size.
+Keep that order when comparing with SWT #219.
+
+`SWT_NO_DYNRES=1` disables scaling. `SWT_DYNRES_SCALE=0.8` requests a
+fixed share of the selected input size, subject to the DLSS minimum.
+For example, at 1365 by 768 in Quality mode this draws 728 by 410 within
+a 910 by 512 input. Check the width and height in the GPU profile when
+comparing captures.
 
 ### Compact world history (on by default)
 
@@ -340,8 +359,8 @@ all 1,567 scene states reached the renderer in automated 120 Hz runs.
 `StarWarsTrilogy.exe` still draws with its own renderer; only the module
 uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
 with the executable. Phase 5B shares pipeline creation and 5C shares
-four shaders. Phase 5D shares DLSS and DLAA. The game keeps its own
-scene layout and window.
+four shaders. Phase 5D shares DLSS and DLAA, and 5E shares the dynamic
+resolution controller. The game keeps its own scene layout and window.
 
 ## The pieces
 

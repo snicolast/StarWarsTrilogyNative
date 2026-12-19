@@ -2220,27 +2220,11 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         }
     }
     ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h);
-    // Dynamic resolution: this image drawn in the top left part of the
-    // targets. (The height from the width's share: the same shape, for the
-    // passes that take one share for both)
-    // Never below what DLSS takes: half of its output each way (NGX's
-    // dynamic minimum, the same for DLAA made as QUALITY; a smaller part is
-    // refused, 0xBAD00005, and DLSS stops for good), nor below 70% of the full
-    // size. DLSS PERFORMANCE and ULTRA PERFORMANCE are there already: always
-    // the full size
-    uint32_t min_w = std::min(f.full_w, (f.up_w + 1) / 2), min_h = std::min(f.full_h, (f.up_h + 1) / 2);
-    dyn_min_ = std::max(float(min_w) / float(f.full_w), 0.7f);
-    dyn_fixed_ms_ = std::max(1.0, 2.0 * double(f.up_w) * double(f.up_h) / (2560.0 * 1440.0));
-    // (SWT_DYNRES_SCALE=F: debugging aid, always that share, to look at a
-    // smaller image; also with --shot)
+    // A fixed share also works for captures without a frame budget.
     static const float forced = swt_env("SWT_DYNRES_SCALE") ? float(atof(swt_env("SWT_DYNRES_SCALE"))) : 0.0f;
-    static const bool off = swt_env_on("SWT_NO_DYNRES");
-    if (forced > 0.0f && !off && dlaa_.dynamic_resolution() && motion_pass_)
-        dyn_scale_ = std::clamp(forced, float(min_w) / float(f.full_w), 1.0f);   // (down to DLSS's own minimum)
-    else if (!dynamic_resolution()) dyn_scale_ = 1.0f;
-    else dyn_scale_ = std::clamp(dyn_scale_, dyn_min_, 1.0f);
-    f.out_w = std::clamp(uint32_t(float(f.full_w) * dyn_scale_ + 0.5f), min_w, f.full_w);
-    f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
+    const auto draw = resolution_.extent({f.full_w, f.full_h}, {f.up_w, f.up_h}, dynamic_resolution(), forced);
+    f.out_w = draw.width;
+    f.out_h = draw.height;
     // Timed with DLAA (the dynamic resolution needs the graphics card's
     // time), and with SWT_GPUTIME, which also prints the averages
     static const bool gpu_time = swt_env_on("SWT_GPUTIME");
@@ -2349,7 +2333,7 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
     }
     if (last || !valid) return;
     auto ms = [&](uint32_t from, uint32_t to) { return ns(from, to) * 1e-6; };
-    update_dynamic_scale(ms(GPU_START, GPU_COMPOSE));
+    if (!swt_env("SWT_DYNRES_SCALE") && dynamic_resolution()) resolution_.observe(ms(GPU_START, GPU_COMPOSE));
     static const bool print = swt_env_on("SWT_GPUTIME");
     if (!print) return;
     for (uint32_t i = 1; i < GPU_MARKS; i++) gpu_sum_[i] += ms(i - 1, i);
@@ -2368,44 +2352,9 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
     gpu_frames_ = 0;
 }
 
-// Dynamic resolution: with DLSS's own library (not through dlss_bridge.dll)
-// and a refresh to keep to. SWT_NO_DYNRES: debugging aid, always the full size
 bool R3DRenderer::dynamic_resolution() const {
     static const bool off = swt_env_on("SWT_NO_DYNRES");
-    return !off && gpu_budget_ms_ > 0.0f && dlaa_.dynamic_resolution() && motion_pass_;
-}
-
-// The share of the 3D drawn next, from the time the graphics card took for
-// the last image. Near the end of the refresh (90% of it) down towards what
-// should take 80%, at most 8% a step (a single slow image, the graphics
-// card busy with something else for a moment, would otherwise send it
-// straight to the smallest size for a dozen images); back up a step at a
-// time once there is room, never to where the estimate is over 85%. The
-// estimate: what does not change with the size (DLAA's own share, the traced
-// structure, the composition: some 2 ms at 1440p, more as the picture shown
-// grows: dyn_fixed_ms_) plus the rest as the pixels drawn. Never below 70%
-// each way (half the pixels), nor below what DLSS takes (dyn_min_, record)
-void R3DRenderer::update_dynamic_scale(double gpu_ms) {
-    if (swt_env("SWT_DYNRES_SCALE")) return;   // (fixed: record)
-    if (!dynamic_resolution() || gpu_ms <= 0.0 || gpu_ms > 200.0) return;
-    const double budget = gpu_budget_ms_, fixed = dyn_fixed_ms_;
-    const float MIN_SCALE = dyn_min_;
-    double per_pixel = std::max(gpu_ms - fixed, 0.5) / (double(dyn_scale_) * dyn_scale_);   // at the full size
-    auto estimate = [&](float s) { return fixed + per_pixel * s * s; };
-    if (gpu_ms > 0.9 * budget) {
-        float s = float(std::sqrt(std::max(0.8 * budget - fixed, 0.1) / per_pixel));
-        dyn_scale_ = std::clamp(std::clamp(s, dyn_scale_ - 0.08f, dyn_scale_ - 0.02f), MIN_SCALE, 1.0f);
-        dyn_calm_ = 0;
-        return;
-    }
-    if (gpu_ms > 0.8 * budget) {
-        dyn_calm_ = 0;
-        return;
-    }
-    if (dyn_scale_ < 1.0f && ++dyn_calm_ >= 15) {
-        float s = std::min(dyn_scale_ + 0.01f, 1.0f);
-        if (estimate(s) < 0.85 * budget) dyn_scale_ = s;
-    }
+    return !off && dlaa_.dynamic_resolution() && motion_pass_;
 }
 
 void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
