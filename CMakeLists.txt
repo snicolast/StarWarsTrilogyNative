@@ -398,11 +398,10 @@ option(GAME_IN_SOURCE_DIR "Link StarWarsTrilogy.exe into the project's folder in
 if(GAME_IN_SOURCE_DIR)
     set_target_properties(StarWarsTrilogy PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()
-# Reuse the engine's Vulkan timestamp arithmetic, keeping its renderer headers local.
-set_property(SOURCE src/video/r3d_renderer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${NICO_ENGINE_DIR}")
 target_include_directories(StarWarsTrilogy PRIVATE
     ${SHADER_OUT}
     ${NICO_ENGINE_DIR}/frame   # settings.h, controls.h (key_bindings.h)
+    ${NICO_ENGINE_DIR}         # render/vertex_upload.h and render/r3d_profile.h
     ${NICO_KIT_INCLUDE}
     ${NICO_ENGINE_DIR}/model3   # scene/viewport_pass.h, without the kit builder
     src/runtime

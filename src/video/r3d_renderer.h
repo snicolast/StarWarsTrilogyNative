@@ -13,6 +13,7 @@
 
 #include "dlss.h"
 #include "profile_csv.h"
+#include "render/vertex_upload.h"
 #include "r3d_raytrace.h"
 #include "r3d_scene.h"
 #include "sky_pack.h"
@@ -282,10 +283,11 @@ private:
     void gpu_time_report(uint32_t out_w, uint32_t out_h, bool last = false);
     // One query pool, read at the next record() after the preceding fence.
     nico::profile::Csv gpu_csv_{".gpu.csv",
-        "image,frame,serial,width,height,gpu_valid,gpu_ns,gpu_uploads_ns,gpu_rt_ns,gpu_shadows_ns,gpu_world_ns,gpu_ao_ns"};
+        "image,frame,serial,width,height,gpu_valid,gpu_ns,gpu_uploads_ns,gpu_rt_ns,gpu_shadows_ns,gpu_world_ns,gpu_ao_ns,vertex_bytes,reused_bytes,vertex_copy_ns"};
     struct QueryImage {
         uint64_t image = 0, frame = 0, serial = 0;
         uint32_t width = 0, height = 0;
+        uint64_t vertex_bytes = 0, reused_bytes = 0, vertex_copy_ns = 0;
     } query_image_;
     bool gpu_attempted_ = false;
     // Dynamic resolution: the share of the full 3D size drawn each way (1:
@@ -318,6 +320,7 @@ private:
     uint64_t scene_serial_ = 0, drawn_serial_ = 0, jitter_index_ = 0;
     float drawn_interp_ = 1.0f;   // interpolation of the previously displayed image
     Buffer texture_staging_, layer_staging_, vertices_;
+    nico::VertexUpload<R3DVertex, R3DScene> vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;
     float haze_color_[3] = {0.6f, 0.66f, 0.64f};   // horizon colour, eased from frame to frame

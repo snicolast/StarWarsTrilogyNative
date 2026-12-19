@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "ao.frag.h"
@@ -285,6 +286,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_buffer(layer_staging_, (BACK_W + SCREEN_W) * SCREEN_H * 4 + SKY_COORDS_BYTES,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
         return fail("the layer staging buffer");
+    vertex_upload_.invalidate();
     if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return fail("the vertex buffer");
     if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
         return fail("the atmosphere buffer");
@@ -1523,10 +1525,23 @@ void R3DRenderer::record_uploads(const Frame& f) {
     size_t total = vcount;
     if (total * sizeof(R3DVertex) > vertices_.size) {
         vkDeviceWaitIdle(dev_);
+        vertex_upload_.invalidate();
         destroy_buffer(vertices_);
         create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     }
-    if (vcount) memcpy(vertices_.mapped, scene_->vertices.data(), vcount * sizeof(R3DVertex));
+    // Motion Smooth can draw the same scene several times. Only the front
+    // range is used here. Interpolation and the 2D layers still vary per image.
+    static const bool reuse = [] {
+        const char* value = std::getenv("NICO_R3D_REUSE_UPLOADS");
+        return !value || std::strcmp(value, "1") == 0;
+    }();
+    const auto start = gpu_csv_ ? nico::profile::now() : 0;
+    const bool reused = vertex_upload_.write(static_cast<R3DVertex*>(vertices_.mapped), scene_, scene_serial_, 0, reuse);
+    if (gpu_csv_) {
+        query_image_.vertex_copy_ns = nico::profile::now() - start;
+        query_image_.vertex_bytes = reused ? 0 : vcount * sizeof(R3DVertex);
+        query_image_.reused_bytes = reused ? vcount * sizeof(R3DVertex) : 0;
+    }
 }
 
 // Ray tracing: this image's world into the acceleration structure the 3D pass
@@ -2309,7 +2324,8 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
         const auto& q = query_image_;
         gpu_csv_.row(q.image, q.frame, q.serial, q.width, q.height, valid, ns(GPU_START, GPU_COMPOSE),
                      ns(GPU_START, GPU_UPLOADS), ns(GPU_UPLOADS, GPU_RT), ns(GPU_RT, GPU_SHADOWS),
-                     ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD), ns(GPU_AO_FROM, GPU_AO_TO));
+                     ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD), ns(GPU_AO_FROM, GPU_AO_TO),
+                     q.vertex_bytes, q.reused_bytes, q.vertex_copy_ns);
         query_image_ = {};
     }
     if (last || !valid) return;
