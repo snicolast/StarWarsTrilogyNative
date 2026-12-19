@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `81b7d37` (#229, SWT #213). `VertexMotion::link_vertices`
+Both builds use NicoEngine `68318e2` (#231). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -96,9 +96,26 @@ Clear `NICO_R3D_MESH` for silent replay. Set it to `off` to decode live,
 cache use during replay. The `scene_mesh_motion` test compares visible
 and hidden vertices across all three paths and checks cache invalidation.
 
-GPU upload reuse (`NICO_R3D_REUSE_UPLOADS`) is a separate option on the
-NicoEngine host. It defaults to off and does not affect the standalone
-renderer.
+### Vertex buffer reuse (phase 5A)
+
+The standalone renderer shares NicoEngine's `render/vertex_upload.h`.
+The first image of each scene copies its vertices into the mapped buffer.
+Further images can change the interpolation fraction without copying the
+same vertices again. Each `set_scene` changes the serial, even if the game
+repeats a frame number. A new buffer or an empty scene invalidates the
+stored range. Texture uploads and the 2D layers still update independently.
+
+Reuse is on by default in the standalone game. Set `NICO_R3D_REUSE_UPLOADS=0`
+before launch to compare with a copy on every image. The editor host keeps
+its own default (off).
+
+In two runs per mode at 120 Hz (1365 x 768, RTX 5070 Ti, reversed order),
+reuse avoided about 52% of mapped vertex bytes in each scene. Mean CPU
+time per image for the check and copy fell from 0.437 to 0.207 ms in
+Yavin, 0.063 to 0.030 ms in Hoth and 0.068 to 0.031 ms in Endor. These
+timings cover the vertex copy alone, separate from scene construction.
+All 60 RGB pairs matched the #229 reference at interpolation 0.5 and 1.0
+with cinema effects off in Yavin.
 
 ### Compact world history (on by default)
 
@@ -203,6 +220,10 @@ after the process has stopped. The module uses its host's renderer instead.
   The engine's timestamp counter wrap handling and GPU pass boundaries
   apply. `gpu_world_ns` excludes AO. The five reported intervals cover
   part of `gpu_ns`. This works independently of `SWT_GPUTIME`.
+  The same row reports bytes copied (`vertex_bytes`), bytes left in place
+  (`reused_bytes`) and CPU time for the reuse check and any copy
+  (`vertex_copy_ns`). These counters are available even if GPU timestamps
+  are unavailable. They measure writes to mapped memory, not PCIe traffic.
 - `.wait.csv` records the result and return time of presentation waits where
   supported. Startup waits can precede the first game image. Wait completion
   approximates display timing. It does not measure physical scanout.
@@ -237,8 +258,9 @@ full-screen and backdrop rules. Vertex buffers matched byte for byte on
 ### Where SWT stands after the Motion Smooth block (19 December 2026)
 
 The Motion Smooth optimization block closed with SWT #213 and update 45.
-Both builds pin NicoEngine `81b7d37` and use every Real3D phase by default,
-fast links included, with SWT's own scene builder and camera tracking.
+Both builds then used NicoEngine `81b7d37` with all Real3D optimizations
+through phase 4 enabled, including fast links. SWT retained its own
+scene builder and camera tracking.
 
 Measured on the CPU, scene builder only, as each PR computed it from
 unrounded data. None of these is a frame rate, and none is chained with
@@ -256,8 +278,8 @@ matched at 16:9 (interpolation 0.5 and 1.0, cinema effects off in Yavin);
 all 1,567 scene states reached the renderer in automated 120 Hz runs.
 
 `StarWarsTrilogy.exe` still draws with its own renderer; only the module
-draws with NicoEngine's `render/`. The next engine block (future work) is
-the renderer: general optimization, CPU/GPU transfers and modern hardware.
+uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
+with the executable while keeping the game's scene layout and shaders.
 
 ## The pieces
 
