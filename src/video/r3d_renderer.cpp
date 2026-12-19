@@ -1,4 +1,5 @@
 #include "r3d_renderer.h"
+#include "render/pipeline_build.h"
 #include "render/r3d_profile.h"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "ao.frag.h"
 #include "ao_rt.frag.h"
@@ -514,16 +516,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         for (uint32_t i = 0; i < R3D_NATIVE_SLOTS; i++) upload_slot(r3d_set_, 1, native_sampler_, i, 1, 1, white, native_images_);
     }
     init_log("pipelines (the driver compiles the shaders)");
-    starting_ = true;
     bool pipelines = create_pipelines();
-    starting_ = false;
     init_log(pipelines ? "renderer ready" : "pipelines failed");
     return pipelines;
 }
 
-VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
-    static int count = 0;
-    init_log("pipeline", ++count);
+VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d, int number) {
+    init_log("pipeline", number);
     const auto pipeline_from = std::chrono::steady_clock::now();
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, d.vs, "main"};
@@ -639,11 +638,10 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     gp.layout = d.layout;
     VkPipeline p = VK_NULL_HANDLE;
     VkResult made = vkCreateGraphicsPipelines(dev_, vk_->pipeline_cache(), 1, &gp, nullptr, &p);
-    if (made != VK_SUCCESS) fprintf(stderr, "[vulkan] could not create pipeline %d (%d)\n", count, int(made));
-    if (wait_of_) vk_->show_wait(WAIT_LINE, std::min(1.0f, float(++wait_made_) / float(wait_of_)));
+    if (made != VK_SUCCESS) fprintf(stderr, "[vulkan] could not create pipeline %d (%d)\n", number, int(made));
     // The driver compiles the shaders here: seconds each on a slow one, the first time
     double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - pipeline_from).count();
-    if (took > 2.0) printf("[vulkan] pipeline %d: its shaders took the driver %.1f s\n", count, took);
+    if (took > 2.0) printf("[vulkan] pipeline %d: its shaders took the driver %.1f s\n", number, took);
     return p;
 }
 
@@ -676,54 +674,75 @@ bool R3DRenderer::create_pipelines() {
     uint32_t made_for[4] = {uint32_t(samples_), motion ? 1u : 0u, few_images_ ? uint32_t(overlay_slots_) : 0u,
                             uint32_t(vk_->swap_format())};
     mix(made_for, sizeof(made_for));
-    // At start-up, pipelines the file does not hold are compiled now, which
-    // takes a while: the window says so, with a bar that fills as they are
-    // made (make_pipeline)
-    bool kept = vk_->pipelines_kept(shaders);
-    wait_made_ = 0;
-    wait_of_ = starting_ && !kept ? 12 : 0;
-    if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
-    if (starting_) init_log(kept ? "pipelines kept in save/pipeline_cache.bin" : "pipelines not in save/pipeline_cache.bin: compiling them");
+    const bool kept = vk_->pipelines_kept(shaders);
+    init_log(kept ? "pipelines kept in save/pipeline_cache.bin" : "pipelines not in save/pipeline_cache.bin: compiling them");
+    const auto start = std::chrono::steady_clock::now();
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
                        .depth = true, .depth_write = true, .vertex_input = true, .samples = samples_,
                        .motion = motion, .glow = true};
-    opaque_ = make_pipeline(world);
     PipelineDesc translucent = world;
     translucent.depth_write = false;
     translucent.blend = true;
-    translucent_ = make_pipeline(translucent);
     PipelineDesc trans_depth = world;
     trans_depth.depth_only = true;
-    trans_depth_ = make_pipeline(trans_depth);
-    shadow_ = make_pipeline({.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
-                             .depth = true, .depth_write = true, .vertex_input = true});
     // Full-screen passes: a triangle over the target, no vertex input
     compose_format_ = vk_->swap_format();
     PipelineDesc compose{.vs = c_vs, .fs = c_fs, .layout = compose_layout_, .color = compose_format_};
-    compose_ = make_pipeline(compose);
     PipelineDesc blur{.vs = c_vs, .fs = b_fs, .layout = bloom_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM};
-    bloom_ = make_pipeline(blur);
-    blur.fs = rays_fs;
-    rays_ = make_pipeline(blur);
+    PipelineDesc rays = blur;
+    rays.fs = rays_fs;
     // A twentieth of the way per frame: the eye adapts over about a second
     PipelineDesc measure = compose;
     measure.color = VK_FORMAT_R16_SFLOAT;
     measure.ease = 0.05f;
-    compose_measure_ = make_pipeline(measure);
     PipelineDesc glow = compose;
     glow.color = VK_FORMAT_R8G8B8A8_UNORM;
     glow.additive = true;
-    compose_glow_ = make_pipeline(glow);
-    ao_pass_ = make_pipeline({.vs = c_vs, .fs = ao_fs, .layout = ao_layout_, .color = VK_FORMAT_R8_UNORM});
-    ao_apply_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
-                               .samples = samples_, .multiply = true});
-    ao_apply_glow_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
-                                    .samples = samples_, .multiply = true});
+
+    // The driver synchronizes the normal Vulkan pipeline cache. Each job
+    // writes its own handle and only the calling thread touches the window.
+    struct Job { VkPipeline* out; PipelineDesc desc; };
+    const Job jobs[] = {
+        {&opaque_, world},
+        {&translucent_, translucent},
+        {&trans_depth_, trans_depth},
+        {&shadow_, {.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
+                    .depth = true, .depth_write = true, .vertex_input = true}},
+        {&compose_, compose},
+        {&bloom_, blur},
+        {&rays_, rays},
+        {&compose_measure_, measure},
+        {&compose_glow_, glow},
+        {&ao_pass_, {.vs = c_vs, .fs = ao_fs, .layout = ao_layout_, .color = VK_FORMAT_R8_UNORM}},
+        {&ao_apply_, {.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
+                      .samples = samples_, .multiply = true}},
+        {&ao_apply_glow_, {.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
+                           .samples = samples_, .multiply = true}},
+    };
+    constexpr size_t count = std::size(jobs);
+    const char* setting = std::getenv("NICO_PIPELINE_THREADS");
+    const unsigned limit = setting ? unsigned(std::max(0, std::atoi(setting))) : 0;
+    auto build = [&](size_t i) { *jobs[i].out = make_pipeline(jobs[i].desc, int(i + 1)); };
+    size_t shown = 0;
+    constexpr const char* line = "Compiling shaders";
+    if (!kept) vk_->show_wait(line, 0.0f);
+    const unsigned threads = nico::build_pipelines(count, limit, build, [&](size_t done) {
+        if (!kept && done > shown && done < count) {
+            vk_->show_wait(line, float(done) / float(count));
+            shown = done;
+        } else {
+            vk_->pump_loading();
+        }
+    });
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs}) vkDestroyShaderModule(dev_, m, nullptr);
-    if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
-    wait_of_ = 0;
-    return opaque_ && translucent_ && trans_depth_ && shadow_ && rays_ && compose_measure_ && compose_ && bloom_ && ao_pass_ && ao_apply_ && ao_apply_glow_;
+    if (!kept) vk_->show_wait();   // the mark alone until the first picture
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    printf("[vulkan] %zu pipelines in %.1f ms (threads %u, cache %s)\n",
+           count, std::chrono::duration<double, std::milli>(elapsed).count(), threads, kept ? "matched" : "unmatched");
+    for (const auto& job : jobs)
+        if (!*job.out) return false;
+    return true;
 }
 
 void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h) {

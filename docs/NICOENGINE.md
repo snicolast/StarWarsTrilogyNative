@@ -117,6 +117,28 @@ timings cover the vertex copy alone, separate from scene construction.
 All 60 RGB pairs matched the #229 reference at interpolation 0.5 and 1.0
 with cinema effects off in Yavin.
 
+### Startup pipeline creation (phase 5B)
+
+The standalone renderer uses NicoEngine's `render/pipeline_build.h` to
+create its 12 Vulkan graphics pipelines. Each job owns a different output
+handle. Only the startup thread handles the window and progress display.
+The renderer waits for all jobs before releasing shader modules and checks
+every handle, including the sky glow pass. Shader code, cache keys and
+the editor module are unchanged.
+
+By default the engine uses up to four threads. Set
+`NICO_PIPELINE_THREADS=1` to create the pipelines on the startup thread.
+The Vulkan log reports elapsed time, worker count and whether the game
+cache matched. `SWT_INIT_LOG=1` also identifies individual pipelines by
+their position in the job list, independent of completion order.
+
+Across four runs per configuration on Windows with an RTX 5070 Ti, the
+median time from the first pipeline log entry to renderer readiness fell
+from 7.4 to 4.2 ms with a matching game cache. With an empty game cache,
+the medians were 105.1 and 43.1 ms. The driver can still reuse previous
+work. These measurements describe pipeline preparation only. They do
+not predict first-run compilation, total launch time or in-game FPS.
+
 ### Compact world history (on by default)
 
 Both builds use the kit's reusable `FrameTable` storage in SWT's own world
