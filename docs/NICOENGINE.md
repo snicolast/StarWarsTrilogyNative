@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `98736ec` (#233). `VertexMotion::link_vertices`
+Both builds use NicoEngine `4efaac1` (#234). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -195,6 +195,20 @@ fixed share of the selected input size, subject to the DLSS minimum.
 For example, at 1365 by 768 in Quality mode this draws 728 by 410 within
 a 910 by 512 input. Check the width and height in the GPU profile when
 comparing captures.
+
+### Shared temporal sampling (phase 5F)
+
+SWT uses NicoEngine's `render/temporal_sampling.h` to track the previous
+interpolation point for motion vectors. Advance the sampler once per 3D
+draw, including when Motion Smooth draws the same scene at a new time.
+Presenting an already composed image leaves the sampler untouched.
+
+The selected mode determines both the input size and the length of the
+Halton sequence. DLAA uses 8 positions. DLSS Quality, Balanced, Performance
+and Ultra Performance use 18, 24, 32 and 72 respectively. Dynamic resolution
+changes the area drawn inside that input without changing the cycle.
+Shadow rays use the rotation before the step and alpha-tested edges use
+the next rotation.
 
 ### Compact world history (on by default)
 
@@ -359,8 +373,9 @@ all 1,567 scene states reached the renderer in automated 120 Hz runs.
 `StarWarsTrilogy.exe` still draws with its own renderer; only the module
 uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
 with the executable. Phase 5B shares pipeline creation and 5C shares
-four shaders. Phase 5D shares DLSS and DLAA, and 5E shares the dynamic
-resolution controller. The game keeps its own scene layout and window.
+four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
+resolution controller and 5F shares temporal sampling. The game keeps
+its own scene layout and window.
 
 ## The pieces
 
