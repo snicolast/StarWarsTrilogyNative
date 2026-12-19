@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `68318e2` (#231). `VertexMotion::link_vertices`
+Both builds use NicoEngine `9f296ef` (#232). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -151,6 +151,31 @@ The world, ambient occlusion and final composition shaders remain in
 `src/video/shaders`. They depend on SWT's scene layout and material flags.
 List new game shaders explicitly in CMake so old local copies left by
 an update cannot override shared sources.
+
+### Shared DLSS and DLAA (phase 5D)
+
+The standalone game and `tools/dlss_bridge` resolve the same engine through
+`cmake/nico_engine.cmake`. By default they use the archive and SHA-256 in
+`third_party/deps.txt`. Pass `-DNICO_ENGINE_DIR=<checkout>` to both builds
+to test a local engine. The headers require NicoEngine #232 or later so
+the game can keep its own Vulkan presenter and window.
+
+On Windows, launcher builds use the engine's `render/dlss_loader.cpp`.
+MSVC builds with the NGX SDK can link `render/dlss.cpp` directly. The
+standalone DLL target wraps the same implementation in SWT's
+`src/video/dlss_bridge.cpp`. The existing NicoLauncher DLL still uses
+ABI 4. Linux and SDK-free builds use the engine stub. macOS keeps its
+own fallback. The game still chooses the rendering mode, dynamic
+resolution and motion vectors.
+
+Run `python tools/check_dlss_bridge.py` to check the launcher DLL's ABI.
+The script reads the pinned engine header from a verified local ZIP or
+from the corresponding GitHub commit. Set the environment variable
+`NICO_ENGINE_DIR` to check a local checkout instead. When changing the
+engine pin, review changes to `render/dlss.cpp` as well as the ABI.
+For pixel comparisons, set `SWT_DYNRES_SCALE=1` and check the recorded
+input dimensions. Adaptive resolution can vary even between runs of
+the same executable.
 
 ### Compact world history (on by default)
 
@@ -315,7 +340,8 @@ all 1,567 scene states reached the renderer in automated 120 Hz runs.
 `StarWarsTrilogy.exe` still draws with its own renderer; only the module
 uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
 with the executable. Phase 5B shares pipeline creation and 5C shares
-four shaders. The game keeps its own scene layout.
+four shaders. Phase 5D shares DLSS and DLAA. The game keeps its own
+scene layout and window.
 
 ## The pieces
 

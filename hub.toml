@@ -37,9 +37,9 @@ to = "third_party/downloads/miniz-3.0.2.zip"
 # file, URL and SHA256 as third_party/deps.txt (tools/pin_engine.py writes both)
 [[fetch]]
 name = "NicoEngine"
-url = "https://github.com/snicolast/NicoEngine/archive/68318e22727c873bdf30aed04a8fea45f64782ed.zip"
-sha256 = "e59338db28339f668aac4b7608a136047b17d1b8eccc6f5511d6a2a9a8bbee6a"
-to = "third_party/downloads/NicoEngine-68318e22727c873bdf30aed04a8fea45f64782ed.zip"
+url = "https://github.com/snicolast/NicoEngine/archive/9f296ef4e00bf270c9696eed566821c4d18e52fe.zip"
+sha256 = "6145e1cd0db9c2500a9ad716adf15ef5862d7274f16c12dce1cec596c5209fee"
+to = "third_party/downloads/NicoEngine-9f296ef4e00bf270c9696eed566821c4d18e52fe.zip"
 
 # The game's art (the menus' pictures, the pads' button icons): Nico SWT's
 # folder of Nico HD Packs, copied into the game's folder when it is configured
@@ -55,8 +55,8 @@ to = "third_party/downloads/nicoswt-a839d3e.zip"
 # through dlss_bridge.dll (tools/dlss_bridge), which only MSVC can build. It is
 # built from this repository in NicoLauncher-Hub (dlss/, with NVIDIA's license
 # and notice), named after its ABI and the commit it comes from:
-# tools/check_dlss_bridge.py checks it matches this code. A new one is needed
-# whenever src/video/dlss* or tools/dlss_bridge change.
+# tools/check_dlss_bridge.py checks the ABI against the pinned engine's
+# render/dlss_bridge.h. Rebuild the DLL when the interface changes.
 [[fetch]]
 name = "DLSS bridge"
 url = "https://raw.githubusercontent.com/snicolast/NicoLauncher-Hub/main/dlss/swtrilogy/dlss_bridge-abi4-986e57b2cd43.dll"

@@ -7,24 +7,47 @@ quietly falls back to another antialiasing, so this check stands in for a
 player with an RTX card:
 
 - error: hub.toml has no [[fetch]] for dlss_bridge.dll or nvngx_dlss.dll
-- error: the DLL's ABI is not DLSS_BRIDGE_ABI in src/video/dlss_bridge.h
+- error: the DLL's ABI is not DLSS_BRIDGE_ABI in NicoEngine's render/dlss_bridge.h
 - warning: the bridge's code changed after the commit the DLL was built from
   (build a new one: NicoLauncher-Hub, Actions, "DLSS bridge")
 
     python tools/check_dlss_bridge.py
 """
+import hashlib
 import os
 import re
 import subprocess
 import sys
 import tomllib
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# What dlss_bridge.dll is built from (tools/dlss_bridge/CMakeLists.txt)
-BRIDGE_CODE = ["src/video/dlss.cpp", "src/video/dlss.h", "src/video/dlss_bridge.cpp",
-               "src/video/dlss_bridge.h", "tools/dlss_bridge"]
+# The game still owns the DLL adapter. Its API is part of the engine.
+BRIDGE_CODE = ["src/video/dlss_bridge.cpp", "tools/dlss_bridge"]
 NAME = re.compile(r"/dlss_bridge-abi(\d+)-([0-9a-f]{12})\.dll$")
+
+
+def bridge_header():
+    """Use the selected checkout, the verified local ZIP or the pinned header on GitHub."""
+    header = "render/dlss_bridge.h"
+    if folder := os.environ.get("NICO_ENGINE_DIR"):
+        return (Path(folder) / header).read_text(encoding="utf-8")
+    deps = (ROOT / "third_party/deps.txt").read_text(encoding="utf-8")
+    pin = re.search(r"^NicoEngine\s+(\S+)\s+https://github\.com/snicolast/NicoEngine/archive/([0-9a-f]{40})\.zip\s+([0-9a-f]{64})$", deps, re.M)
+    if not pin:
+        raise ValueError("third_party/deps.txt: missing NicoEngine pin")
+    filename, commit, digest = pin.groups()
+    archive = ROOT / "third_party/downloads" / filename
+    if archive.is_file():
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{filename}: SHA-256 mismatch")
+        with zipfile.ZipFile(archive) as z:
+            return z.read(f"NicoEngine-{commit}/{header}").decode("utf-8")
+    url = f"https://raw.githubusercontent.com/snicolast/NicoEngine/{commit}/{header}"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read().decode("utf-8")
 
 
 def main():
@@ -34,8 +57,16 @@ def main():
     if "nvngx_dlss.dll" not in by_dest:
         errors.append('hub.toml: no [[fetch]] with to = "nvngx_dlss.dll"')
     bridge = by_dest.get("dlss_bridge.dll")
-    header = (ROOT / "src/video/dlss_bridge.h").read_text(encoding="utf-8")
-    abi = int(re.search(r"^#define DLSS_BRIDGE_ABI (\d+)", header, re.M).group(1))
+    try:
+        header = bridge_header()
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+        print(f"Cannot check the NicoEngine DLSS bridge header: {exc}", file=sys.stderr)
+        return 1
+    version = re.search(r"^#define DLSS_BRIDGE_ABI (\d+)\b", header, re.M)
+    if not version:
+        print("Missing DLSS_BRIDGE_ABI in NicoEngine render/dlss_bridge.h", file=sys.stderr)
+        return 1
+    abi = int(version.group(1))
     if bridge is None:
         errors.append('hub.toml: no [[fetch]] with to = "dlss_bridge.dll"')
     elif not (m := NAME.search(bridge["url"])):
@@ -44,7 +75,7 @@ def main():
         dll_abi, commit = int(m.group(1)), m.group(2)
         if dll_abi != abi:
             errors.append(f"hub.toml: the DLSS bridge is ABI {dll_abi}, this code is ABI {abi} "
-                          "(src/video/dlss_bridge.h): the game would refuse it")
+                          "(NicoEngine render/dlss_bridge.h): the game would refuse it")
         known = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{commit}^{{commit}}"],
                                capture_output=True).returncode == 0
         if not known:

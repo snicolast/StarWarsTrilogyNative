@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "dlss.h"
+#include "render/dlss.h"
 #include "profile_csv.h"
 #include "render/vertex_upload.h"
 #include "r3d_raytrace.h"

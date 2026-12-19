@@ -1,12 +1,13 @@
 // dlss_bridge.dll (dlss_bridge.h): dlss.cpp behind a table of C functions.
 // Built with MSVC by tools/dlss_bridge, never as part of the game.
-#include "dlss_bridge.h"
+#include "volk.h"
+#include "render/dlss_bridge.h"
 
 #include <cstdarg>
 #include <cstdio>
 #include <utility>
 
-#include "dlss.h"
+#include "render/dlss.h"
 
 namespace {
 

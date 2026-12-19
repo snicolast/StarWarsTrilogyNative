@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - src/video/dlss*
+      - cmake/nico_engine.cmake
       - tools/dlss_bridge/**
       - tools/check_dlss_bridge.py
       - hub.toml

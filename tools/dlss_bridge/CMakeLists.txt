@@ -1,5 +1,5 @@
-# dlss_bridge.dll: src/video/dlss.cpp and NVIDIA's NGX library behind a table
-# of C functions (src/video/dlss_bridge.h), for games built with a compiler
+# dlss_bridge.dll: render/dlss.cpp and NVIDIA's NGX library behind a table
+# of C functions (render/dlss_bridge.h), for games built with a compiler
 # NGX does not link with. A project of its own: it needs MSVC, and neither the
 # ROM nor anything generated from it.
 #
@@ -19,6 +19,7 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+include("${ROOT}/cmake/nico_engine.cmake")
 
 # The NGX SDK, from NVIDIA's own repository and checked file by file. The
 # library is the one for the static C runtime (_s), so the DLL asks for no
@@ -48,13 +49,13 @@ ngx_file(include/nvsdk_ngx_vk.h include/nvsdk_ngx_vk.h 2d364ce7132881eb669e9498f
 ngx_file(lib/nvsdk_ngx_s.lib lib/Windows_x86_64/x64/nvsdk_ngx_s.lib 7b9a5239c1145af5f645ab472aa066f9ea79db36ac819562312aae69d65f3765)
 ngx_file(LICENSE.txt LICENSE.txt d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0)
 
-set(INCLUDES ${ROOT}/src/video ${ROOT}/third_party/vulkan-headers/include ${ROOT}/third_party/volk)
+set(INCLUDES ${NICO_ENGINE_DIR} ${ROOT}/third_party/vulkan-headers/include ${ROOT}/third_party/volk)
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 set(DEFINES VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR _CRT_SECURE_NO_WARNINGS)
 
 add_library(dlss_bridge SHARED
     ${ROOT}/src/video/dlss_bridge.cpp
-    ${ROOT}/src/video/dlss.cpp
+    ${NICO_ENGINE_DIR}/render/dlss.cpp
     ${ROOT}/third_party/volk/volk.c)
 target_include_directories(dlss_bridge PRIVATE ${INCLUDES} ${NGX_DIR}/include)
 target_compile_definitions(dlss_bridge PRIVATE ${DEFINES} DLSS_BRIDGE_BUILD)
@@ -68,7 +69,7 @@ set_target_properties(dlss_bridge PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded 
 enable_testing()
 add_executable(dlss_bridge_test
     ${CMAKE_CURRENT_SOURCE_DIR}/bridge_test.cpp
-    ${ROOT}/src/video/dlss_loader.cpp
+    ${NICO_ENGINE_DIR}/render/dlss_loader.cpp
     ${ROOT}/third_party/volk/volk.c)
 target_include_directories(dlss_bridge_test PRIVATE ${INCLUDES})
 target_compile_definitions(dlss_bridge_test PRIVATE ${DEFINES})

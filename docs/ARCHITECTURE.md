@@ -120,7 +120,7 @@ its own window, text and pictures:
 | GDI text | FreeType, built into the program (`win32_linux.cpp`) |
 | WIC | stb_image (`image_io_linux.cpp`) |
 | Media Foundation | none: the splash picture instead of the video (`splash_video_linux.cpp`) |
-| NGX (DLAA) | none (`src/video/dlss_stub.cpp`) |
+| NGX (DLAA) | none (NicoEngine `render/dlss_stub.cpp`) |
 
 Build steps are in `docs/LINUX.md`.
 

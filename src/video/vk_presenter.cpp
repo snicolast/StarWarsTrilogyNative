@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "dlss.h"
+#include "render/dlss.h"
 #include "../runtime/env_switches.h"
 
 namespace {
