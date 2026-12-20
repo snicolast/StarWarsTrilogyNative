@@ -21,6 +21,7 @@
 #include "sky_pack.h"
 #include "vk_presenter.h"
 #include "render/mapped_buffer.h"
+#include "render/real3d_targets.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -34,7 +35,7 @@ struct ScreenLayout {
 // max_aspect <= 4/3 keeps the original 4:3 picture
 ScreenLayout compute_layout(float win_w, float win_h, float max_aspect);
 
-class R3DRenderer {
+class R3DRenderer : private nico::RenderTargets {
 public:
     // msaa: samples per pixel (1 = off); aniso: max anisotropic taps (0 = no mipmaps);
     // dlaa: NVIDIA DLAA instead of MSAA (the presenter must have its extensions);
@@ -146,14 +147,7 @@ public:
 
 private:
     using Buffer = nico::MappedBuffer;
-    struct Image {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-        VkImageView alpha_view = VK_NULL_HANDLE;   // optional: alpha read as grey (rgb = a, a = 1)
-        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        uint32_t w = 0, h = 0;
-    };
+    using Image = nico::RenderImage;
 
     bool create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage);
     void destroy_buffer(Buffer& b);
@@ -185,7 +179,7 @@ private:
     void update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h);
     bool back_layer_extended() const;
     // w, h: the 3D image as drawn; up_w, up_h: as DLSS hands it on (the same but with DLSS upscaling)
-    void ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
+    bool ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
     void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                      const std::vector<uint8_t>& rgba,
                      std::unordered_map<uint32_t, Image>& images);   // the slot's previous picture (in images) is freed
@@ -222,15 +216,9 @@ private:
     const R3DScene* scene_ = nullptr;
 
     Image sky_coords_;   // per back layer pixel: procedural sky picture and position (tilegen.h)
-    Image texture_ram_, back_, front_, color_, depth_, color_ms_;   // color_ms_: MSAA target, resolved into color_
-    Image motion_, dlaa_out_;   // DLAA: motion vectors (pixels, RG16F) and the anti-aliased image
-    Image dlaa_alpha_;          // DLAA of the 3D image's alpha (in red), which the composition uses
-    Image glow_, glow_ms_;      // bloom source written by the 3D pass (glow_ms_: MSAA, resolved into glow_)
-    Image bloom_a_, bloom_b_, bloom_c_;   // bloom at a quarter of the size: reduced and blurred (wide in bloom_a_, tight in bloom_c_)
+    Image texture_ram_, back_, front_;
     float bloom_strength_ = 0;
     float saturation_ = 1, gamma_ = 1;
-    Image depth_resolved_;   // MSAA: sample 0 of the world's depth, for the ambient occlusion
-    Image ao_;               // raw ambient occlusion (R8)
     float ao_strength_ = 0;
     bool sun_ = false;
     bool relief_ = false;
@@ -284,9 +272,7 @@ private:
     bool gpu_attempted_ = false;
     bool dynamic_resolution() const;
     nico::DynamicResolution resolution_;
-    Image rays_a_, rays_b_;            // light shafts: mask, then smeared towards the sun (quarter size)
     VkDescriptorSet rays_set_ = VK_NULL_HANDLE;   // source: rays_a_
-    Image diff_a_, diff_b_;            // diffusion (BLOOM): the picture behind the HUD, blurred, quarter size
     VkDescriptorSet diff_sets_[2] = {};   // sources: diff_a_, diff_b_
     VkPipeline rays_ = VK_NULL_HANDLE;
     float rays_strength_ = 0;
