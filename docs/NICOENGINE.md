@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `8378960` (#235). `VertexMotion::link_vertices`
+Both builds use NicoEngine `21e8502` (#236). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -224,6 +224,23 @@ It discards the old allocation and invalidates the upload history only
 once a replacement is ready and GPU work has finished. If neither size
 fits, it skips the scene geometry for that image and keeps the old
 buffer available for subsequent draws.
+
+### Shared Vulkan images and render targets (phase 5H)
+
+The executable and the editor use NicoEngine's `render/real3d_targets.h`
+to allocate images, bind their memory and create their views. This includes
+mipmapped textures. SWT keeps its depth-only format, single-channel
+occlusion and descriptor bindings. The editor also needs stencil views,
+colour occlusion and optional temporal histories.
+
+Changing the size or sampling configuration waits for the device and
+releases the old targets before allocating replacements, so two full
+sets need not fit at once. Descriptor writes wait for the whole set.
+If creation fails, the renderer releases partial allocations, clears
+the output to black and tries again on the next draw. This also skips
+the HDR exposure update for that draw. Unchanged configurations reuse
+the targets, including when dynamic resolution only changes the part
+drawn within the allocated image.
 
 ### Compact world history (on by default)
 
@@ -390,8 +407,8 @@ uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
 with the executable. Phase 5B shares pipeline creation and 5C shares
 four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
 resolution controller and 5F shares temporal sampling. Phase 5G shares
-mapped buffers and vertex buffer growth. The game keeps its own scene
-layout and window.
+mapped buffers and vertex buffer growth. Phase 5H shares Vulkan images
+and render targets. The game keeps its own scene layout and window.
 
 ## The pieces
 

@@ -134,46 +134,11 @@ static bool init_log(const char* step, int n = -1) {
 
 bool R3DRenderer::create_image(Image& img, uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage,
                                VkImageAspectFlags aspect, VkSampleCountFlagBits samples) {
-    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = format;
-    ii.extent = {w, h, 1};
-    ii.mipLevels = ii.arrayLayers = 1;
-    ii.samples = samples;
-    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = usage;
-    // Said, not only returned: the images of the window's size are made without a check
-    auto failed = [&](const char* what, VkResult r) {
-        fprintf(stderr, "[vulkan] could not %s a %ux%u image (format %d, %d samples, usage 0x%X): %d\n", what, w, h,
-                int(format), int(samples), unsigned(usage), int(r));
-        return false;
-    };
-    if (VkResult r = vkCreateImage(dev_, &ii, nullptr, &img.image); r != VK_SUCCESS) return failed("create", r);
-    VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(dev_, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (VkResult r = vkAllocateMemory(dev_, &ai, nullptr, &img.memory); r != VK_SUCCESS) return failed("allocate", r);
-    vkBindImageMemory(dev_, img.image, img.memory, 0);
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img.image;
-    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = format;
-    vi.subresourceRange = {aspect, 0, 1, 0, 1};
-    if (VkResult r = vkCreateImageView(dev_, &vi, nullptr, &img.view); r != VK_SUCCESS) return failed("make a view of", r);
-    img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    img.w = w;
-    img.h = h;
-    return true;
+    return img.create(dev_, vk_->gpu(), w, h, format, usage, aspect, samples);
 }
 
 void R3DRenderer::destroy_image(Image& img) {
-    if (img.view) vkDestroyImageView(dev_, img.view, nullptr);
-    if (img.alpha_view) vkDestroyImageView(dev_, img.alpha_view, nullptr);
-    if (img.image) vkDestroyImage(dev_, img.image, nullptr);
-    if (img.memory) vkFreeMemory(dev_, img.memory, nullptr);
-    img = Image{};
+    img.destroy(dev_);
 }
 
 void R3DRenderer::transition(VkCommandBuffer cmd, Image& img, VkImageLayout to, VkImageAspectFlags aspect) {
@@ -728,45 +693,13 @@ bool R3DRenderer::create_pipelines() {
     return true;
 }
 
-void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h) {
-    if (color_.image && color_.w == w && color_.h == h && (!dlaa_out_.image || (dlaa_out_.w == up_w && dlaa_out_.h == up_h)))
-        return;
-    vkDeviceWaitIdle(dev_);
-    destroy_image(color_);
-    destroy_image(color_ms_);
-    destroy_image(depth_);
-    destroy_image(motion_);
-    destroy_image(dlaa_out_);
-    destroy_image(dlaa_alpha_);
-    for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &rays_a_, &rays_b_, &diff_a_, &diff_b_})
-        destroy_image(*img);
-    create_image(color_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
-                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    VkImageViewCreateInfo avi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    avi.image = color_.image;
-    avi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    avi.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    avi.components = {VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ONE};
-    avi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCreateImageView(dev_, &avi, nullptr, &color_.alpha_view);
-    if (samples_ != VK_SAMPLE_COUNT_1_BIT)
-        create_image(color_ms_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-                     VK_IMAGE_ASPECT_COLOR_BIT, samples_);
-    bool dlaa = motion_pass_;
-    create_image(depth_, w, h, VK_FORMAT_D32_SFLOAT,
-                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                 VK_IMAGE_ASPECT_DEPTH_BIT, samples_);
-    // The world's depth, kept after its opaque surfaces (sample 0 of it with
-    // MSAA, a copy without) for the ambient occlusion and the soft particles;
-    // and the raw occlusion
-    create_image(depth_resolved_, w, h, VK_FORMAT_D32_SFLOAT,
-                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                 VK_IMAGE_ASPECT_DEPTH_BIT);
-    depth_.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    // The occlusion at half resolution (one pixel in four): ao_apply.frag
-    // brings it back to full size along the depth edges
-    create_image(ao_, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                 VK_IMAGE_ASPECT_COLOR_BIT);
+bool R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h) {
+    const Config config{w, h, up_w, up_h, samples_, VK_FORMAT_D32_SFLOAT, VK_FORMAT_R8_UNORM, motion_pass_};
+    const auto result = resize_targets(dev_, vk_->gpu(), config);
+    if (result == Resize::Unchanged) return true;
+    if (result == Resize::Failed) return false;
+
+    // Only complete target sets reach the descriptor writes below.
     {
         VkDescriptorImageInfo src[2] = {
             {nearest_, depth_resolved_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -790,24 +723,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         dw.pImageInfo = &src[0];
         vkUpdateDescriptorSets(dev_, 1, &dw, 0, nullptr);
     }
-    if (dlaa) {
-        create_image(motion_, w, h, VK_FORMAT_R16G16_SFLOAT,
-                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        // (DLSS's output: larger than the 3D image when it upscales)
-        create_image(dlaa_out_, up_w, up_h, VK_FORMAT_R16G16B16A16_SFLOAT,
-                     VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-        create_image(dlaa_alpha_, up_w, up_h, VK_FORMAT_R8G8B8A8_UNORM,
-                     VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-    }
     // Bloom: glow written by the 3D pass, then reduced to a quarter and blurred
-    const VkImageUsageFlags target = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    create_image(glow_, w, h, VK_FORMAT_R8G8B8A8_UNORM, target, VK_IMAGE_ASPECT_COLOR_BIT);
-    if (samples_ != VK_SAMPLE_COUNT_1_BIT)
-        create_image(glow_ms_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-                     VK_IMAGE_ASPECT_COLOR_BIT, samples_);
-    for (Image* img : {&bloom_a_, &bloom_b_, &bloom_c_})
-        create_image(*img, std::max(1u, w / 4), std::max(1u, h / 4), VK_FORMAT_R8G8B8A8_UNORM, target,
-                     VK_IMAGE_ASPECT_COLOR_BIT);
     {
         VkDescriptorImageInfo src[6] = {{linear_, glow_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                         {linear_, bloom_a_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -827,9 +743,6 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         vkUpdateDescriptorSets(dev_, 6, bw, 0, nullptr);
     }
     // Light shafts: the mask and the shafts, a quarter of the size
-    for (Image* img : {&rays_a_, &rays_b_})
-        create_image(*img, std::max(1u, w / 4), std::max(1u, h / 4), VK_FORMAT_R8G8B8A8_UNORM, target,
-                     VK_IMAGE_ASPECT_COLOR_BIT);
     {
         VkDescriptorImageInfo src[2] = {{linear_, rays_a_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                         {linear_, rays_b_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
@@ -845,9 +758,6 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         vkUpdateDescriptorSets(dev_, 2, rw, 0, nullptr);
     }
     // Diffusion: the picture behind the HUD and its blur, a quarter of the size
-    for (Image* img : {&diff_a_, &diff_b_})
-        create_image(*img, std::max(1u, w / 4), std::max(1u, h / 4), VK_FORMAT_R8G8B8A8_UNORM, target,
-                     VK_IMAGE_ASPECT_COLOR_BIT);
     {
         VkDescriptorImageInfo src[3] = {{linear_, diff_a_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                         {linear_, diff_b_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -881,6 +791,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         w3[i].pImageInfo = &infos[i];
     }
     vkUpdateDescriptorSets(dev_, 2, w3 + 1, 0, nullptr);
+    return true;
 }
 
 // Bindings 0 and 7 of the composition: the plain 3D image or the DLAA output,
@@ -965,40 +876,17 @@ void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0,
 void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                               const std::vector<uint8_t>& rgba, std::unordered_map<uint32_t, Image>& images) {
     {
+        if (w <= 0 || h <= 0) return;
         uint32_t mips = 1;
         while ((std::max(w, h) >> mips) > 0) mips++;
         Image img;
-        VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ii.imageType = VK_IMAGE_TYPE_2D;
-        ii.format = VK_FORMAT_R8G8B8A8_UNORM;
-        ii.extent = {uint32_t(w), uint32_t(h), 1};
-        ii.mipLevels = mips;
-        ii.arrayLayers = 1;
-        ii.samples = VK_SAMPLE_COUNT_1_BIT;
-        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (vkCreateImage(dev_, &ii, nullptr, &img.image) != VK_SUCCESS) return;
-        VkMemoryRequirements req;
-        vkGetImageMemoryRequirements(dev_, img.image, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (vkAllocateMemory(dev_, &ai, nullptr, &img.memory) != VK_SUCCESS) {
-            vkDestroyImage(dev_, img.image, nullptr);
-            return;
-        }
-        vkBindImageMemory(dev_, img.image, img.memory, 0);
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        vi.image = img.image;
-        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vi.format = ii.format;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
-        vkCreateImageView(dev_, &vi, nullptr, &img.view);
-        img.w = uint32_t(w);
-        img.h = uint32_t(h);
+        if (!img.create_texture(dev_, vk_->gpu(), uint32_t(w), uint32_t(h), mips)) return;
 
         Buffer staging;
-        if (!create_buffer(staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return;
+        if (!create_buffer(staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+            destroy_image(img);
+            return;
+        }
         memcpy(staging.mapped, rgba.data(), rgba.size());
         vk_->run_once([&](VkCommandBuffer cmd) {
             auto barrier = [&](uint32_t level, VkImageLayout from, VkImageLayout to) {
@@ -2199,7 +2087,10 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                    supersample_);
         }
     }
-    ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h);
+    if (!ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h)) {
+        clear_output(cmd, target, extent);
+        return;
+    }
     // A fixed share also works for captures without a frame budget.
     static const float forced = swt_env("SWT_DYNRES_SCALE") ? float(atof(swt_env("SWT_DYNRES_SCALE"))) : 0.0f;
     const auto draw = resolution_.extent({f.full_w, f.full_h}, {f.up_w, f.up_h}, dynamic_resolution(), forced);
@@ -2325,8 +2216,8 @@ void R3DRenderer::shutdown() {
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
-    for (Image* img : {&texture_ram_, &back_, &front_, &sky_coords_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &dlaa_alpha_,
-                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &rays_a_, &rays_b_, &exposure_, &diff_a_, &diff_b_})
+    destroy_targets(dev_);
+    for (Image* img : {&texture_ram_, &back_, &front_, &sky_coords_, &shadow_map_, &exposure_})
         destroy_image(*img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
     for (auto& [slot, img] : native_images_) destroy_image(img);
