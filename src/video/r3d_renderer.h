@@ -20,6 +20,7 @@
 #include "r3d_scene.h"
 #include "sky_pack.h"
 #include "vk_presenter.h"
+#include "render/mapped_buffer.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -144,12 +145,7 @@ public:
     void set_hdr(bool on) { hdr_ = on; }
 
 private:
-    struct Buffer {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        void* mapped = nullptr;
-        size_t size = 0;
-    };
+    using Buffer = nico::MappedBuffer;
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -198,7 +194,7 @@ private:
     // push constants of compose.frag (both defined in r3d_renderer.cpp)
     struct Frame;
     struct ComposePush;
-    void record_uploads(const Frame& f);
+    void record_uploads(Frame& f);
     void record_shadows(const Frame& f);
     void record_world(const Frame& f);
     void record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on);

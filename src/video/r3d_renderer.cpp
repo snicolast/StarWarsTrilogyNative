@@ -112,27 +112,11 @@ ScreenLayout compute_layout(float win_w, float win_h, float max_aspect) {
 }
 
 bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage) {
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = size;
-    bi.usage = usage;
-    if (vkCreateBuffer(dev_, &bi, nullptr, &b.buffer) != VK_SUCCESS) return false;
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(dev_, b.buffer, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits,
-                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
-    vkBindBufferMemory(dev_, b.buffer, b.memory, 0);
-    vkMapMemory(dev_, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped);
-    b.size = size;
-    return true;
+    return b.create(dev_, vk_->gpu(), size, usage);
 }
 
 void R3DRenderer::destroy_buffer(Buffer& b) {
-    if (b.buffer) vkDestroyBuffer(dev_, b.buffer, nullptr);
-    if (b.memory) vkFreeMemory(dev_, b.memory, nullptr);
-    b = Buffer{};
+    b.destroy(dev_);
 }
 
 // SWT_INIT_LOG: every step of the start, as it begins, with the seconds since
@@ -1504,7 +1488,7 @@ struct R3DRenderer::Frame {
 };
 
 // Texture RAM rows, 2D layers and the scene's vertices changed since the last frame
-void R3DRenderer::record_uploads(const Frame& f) {
+void R3DRenderer::record_uploads(Frame& f) {
     VkCommandBuffer cmd = f.cmd;
     const size_t vcount = f.vcount;
     // Uploads
@@ -1539,12 +1523,10 @@ void R3DRenderer::record_uploads(const Frame& f) {
         transition(cmd, sky_coords_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         layers_dirty_ = false;
     }
-    size_t total = vcount;
-    if (total * sizeof(R3DVertex) > vertices_.size) {
-        vkDeviceWaitIdle(dev_);
-        vertex_upload_.invalidate();
-        destroy_buffer(vertices_);
-        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    if (!vertices_.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), vcount, false, vertex_upload_)) {
+        // Keep the 2D layers, but never draw this scene from a smaller buffer.
+        f.vcount = 0;
+        return;
     }
     // Motion Smooth can draw the same scene several times. Only the front
     // range is used here. Interpolation and the 2D layers still vary per image.

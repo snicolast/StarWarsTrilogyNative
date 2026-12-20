@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `4efaac1` (#234). `VertexMotion::link_vertices`
+Both builds use NicoEngine `8378960` (#235). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -209,6 +209,21 @@ and Ultra Performance use 18, 24, 32 and 72 respectively. Dynamic resolution
 changes the area drawn inside that input without changing the cycle.
 Shadow rays use the rotation before the step and alpha-tested edges use
 the next rotation.
+
+### Mapped buffers and vertex capacity (phase 5G)
+
+The standalone renderer and the editor share NicoEngine's
+`render/mapped_buffer.h` for vertex data, staging and the atmosphere
+uniform. The executable keeps the first compatible host-visible,
+coherent memory type. The editor prefers GPU-local memory for vertices
+when the CPU can write to it.
+
+Both start with 8 MiB for vertices. When a scene outgrows the buffer,
+the renderer tries twice the required size and then the exact size.
+It discards the old allocation and invalidates the upload history only
+once a replacement is ready and GPU work has finished. If neither size
+fits, it skips the scene geometry for that image and keeps the old
+buffer available for subsequent draws.
 
 ### Compact world history (on by default)
 
@@ -374,8 +389,9 @@ all 1,567 scene states reached the renderer in automated 120 Hz runs.
 uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
 with the executable. Phase 5B shares pipeline creation and 5C shares
 four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
-resolution controller and 5F shares temporal sampling. The game keeps
-its own scene layout and window.
+resolution controller and 5F shares temporal sampling. Phase 5G shares
+mapped buffers and vertex buffer growth. The game keeps its own scene
+layout and window.
 
 ## The pieces
 
