@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `21e8502` (#236). `VertexMotion::link_vertices`
+Both builds use NicoEngine `65b797f` (#237). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -242,6 +242,21 @@ the HDR exposure update for that draw. Unchanged configurations reuse
 the targets, including when dynamic resolution only changes the part
 drawn within the allocated image.
 
+### Texture uploads (phase 5I)
+
+The executable uses NicoEngine's `render/texture_uploads.h` for the eight
+native placeholders, cockpit pictures and skies. It queues each RGBA
+image, then records the copies and mip chains before the draw that uses
+them. Both presenters wait on the previous frame's fence before recording.
+Replaced images and staging buffers survive until that fence on the next
+draw. Shutdown also frees any uploads that never reached a draw.
+
+The same 64 MiB staging threshold applies to both renderers. Reaching it
+submits the pending batch immediately and waits for the queue. A 4096 by
+4096 RGBA image reaches this threshold on its own. SWT keeps its slot
+numbering, samplers and descriptor bindings. Texture RAM rows and 2D
+layers still follow their own update paths.
+
 ### Compact world history (on by default)
 
 Both builds use the kit's reusable `FrameTable` storage in SWT's own world
@@ -408,7 +423,8 @@ with the executable. Phase 5B shares pipeline creation and 5C shares
 four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
 resolution controller and 5F shares temporal sampling. Phase 5G shares
 mapped buffers and vertex buffer growth. Phase 5H shares Vulkan images
-and render targets. The game keeps its own scene layout and window.
+and render targets. Phase 5I shares batched texture uploads. The game
+keeps its own scene layout and window.
 
 ## The pieces
 
