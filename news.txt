@@ -11,6 +11,12 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[46] 2026-12-22
+- Motion Smooth now reuses 3D geometry to draw extra frames with less CPU work
+- The game prepares graphics effects in parallel to speed up startup
+- Textures now upload in batches so the game spends less time waiting for the GPU
+- DLSS, DLAA and dynamic resolution now use NicoEngine's shared code
+
 [45] 2026-12-19
 - Further optimized Motion Smooth to reduce CPU usage when tracking movement between frames
 
