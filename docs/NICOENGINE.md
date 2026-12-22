@@ -8,7 +8,8 @@ sound, the engine's Model 3 adapter and the game's own recompiled program
 (`build/gen`, made from your ROM by this game's build). The engine opens this
 folder as a project and loads that library. Nothing the engine does there
 changes how the game plays by itself, and `StarWarsTrilogy.exe` is built the
-same with or without it: the game still draws with its own renderer.
+same with or without it: the game still draws with its own renderer, which
+shares part of the engine's code ([phase 5](#the-renderers-code-shared-with-the-engine-phase-5)).
 
 The engine asks every game for the same things, through its **game API**
 (the engine's `docs/GAME_API.md` and `api/nico_game_api.h`). This file says
@@ -95,6 +96,201 @@ Clear `NICO_R3D_MESH` for silent replay. Set it to `off` to decode live,
 `check` to compare live geometry with cached polygons, or `replay` to log
 cache use during replay. The `scene_mesh_motion` test compares visible
 and hidden vertices across all three paths and checks cache invalidation.
+
+### Compact world history (on by default)
+
+Both builds use the kit's reusable `FrameTable` storage in SWT's own world
+tracker. Set `NICO_R3D_WORLD_COMPACT=0` before starting the game or the
+host to restore the original maps. Each tracker reads the setting once.
+An unset or empty value and `1` select compact history. Other values use
+the original maps. Copy pairing and direct output are independent.
+
+The tracker still estimates camera motion from both instance paths and
+model occurrences. Compact mode keeps the 120-frame appearance history
+only when `SWT_APPEAR_FADE` is set. The trench depth fade is separate.
+The `scene_world` and `scene_world_fade` tests compare the two modes
+across path changes, repeated models, an empty frame and a restart.
+
+### Fast copy pairing (on by default)
+
+Both builds use the engine's `model3/motion/copy_pairing.h` to match copies
+on the same path. They use bounded matching, reusable frame tables and the
+engine's run-based remapper by default. Set `NICO_R3D_PAIR_COPIES=0` before
+starting the game or the host for reference storage and SWT's original
+remap loop. Each builder reads the setting once. An unset or empty value
+and `1` select fast pairing. Other values select the reference path.
+
+In both modes SWT then recovers scenery that changes viewport on Hoth.
+Only VROM models qualify. Polygon RAM can hold a different object on the
+next frame (#80). SWT applies the completed map once to each stream of
+visible and hidden corner keys, then saves the corrected instances for the next
+frame. An empty frame clears the history. The `scene_copy_pairing` test
+covers both modes with and without hidden faces.
+
+### Direct opaque output (on by default)
+
+Both the standalone game and the NicoEngine module use direct output
+by default through `model3/scene/viewport_pass.h`. Set
+`NICO_R3D_DIRECT_EMIT=0` before starting the game or the host to restore
+staged output. Unset it or set it to `1` to use direct output again.
+An empty value uses the default. Other nonempty values select staged
+output. Each builder reads the setting once at construction.
+
+In direct mode the walker writes opaque vertices and their keys into
+the final buffers. Instance ranges are made relative to their viewport
+before world tracking. Translucent faces still follow the opaque pass.
+The module already writes hidden faces directly and their ranges stay
+relative to the viewport's first hidden vertex. The model viewer keeps
+staging so that centring its models cannot move an earlier viewport.
+
+### Scene profiling (off by default)
+
+SWT keeps its own builder (`NICO_GAME_KIT board sound motion`). Both the
+executable and the module use NicoEngine's `SceneProfile` inside that
+builder. Set `NICO_R3D_PROFILE` to a file prefix before starting the game
+or host. The parent directory must exist. The first builder opens
+`<prefix>.scene.csv` for writing, replacing an earlier file with that name.
+Use a separate prefix for each run. For example, from PowerShell:
+
+```powershell
+$env:NICO_R3D_PROFILE = "swt-on"
+.\StarWarsTrilogy.exe --no-menu
+$env:NICO_R3D_PROFILE = "swt-off"
+.\StarWarsTrilogy.exe --no-menu --no-interp
+Remove-Item Env:NICO_R3D_PROFILE
+```
+
+Enable Motion Smooth in settings for the first run. Each row describes
+one call to `build`, including synchronous calls with interpolation off.
+Several images may use that scene. The standalone renderer does not write
+the engine's `.render.csv`. Its existing `SWT_FRAMELOG` still records
+preparation (`R`, asynchronous only) and presentation (`P`).
+
+Use NicoEngine's `tools/model3/profile_report.py` on the scene files.
+Choose matching 3D frame ranges with `--first` and `--last`. The walk
+includes setup and model processing. `models_ns` is part of `walk_ns`.
+Set `NICO_R3D_PROFILE_VERTICES=1` only for a separate diagnostic run.
+It measures the remaining position transforms and vertex attributes after
+SWT's first-corner visibility check. This adds a clock read at each end
+of each block and the time is already included in `models_ns`.
+
+In SWT, `hud_ns` covers the screen pass after sorting and letterbox
+removal, including world lighting, glows, HUD and sky. There is no
+separate texture pack stage. `pair_copies_ns` covers copy matching,
+`rigid_ns` combines setup and observation, and `link_vertices_ns` covers
+the active triangle or polygon path. Explosions and fixed native geometry
+follow linking in `post_other_ns`. The old `R` field `pair` combines
+several of these costs. CSV formatting and reuse analysis happen after
+`build_ns` ends and still cost the caller time.
+
+### Standalone GPU and presentation timing
+
+With the same `NICO_R3D_PROFILE` prefix, the game window also writes three
+files. Use a different prefix for every process and run. Read these files
+after the process has stopped. The module uses its host's renderer instead.
+
+- `.present.csv` records each window image submitted for presentation and
+  the Vulkan result as an unsigned 32-bit value. A resize that prevents
+  recording produces no row. Menu-only images have `rendered=0`. The
+  interpolation fraction sent to the renderer is scaled by one million.
+  CPU times separate the fence, acquire, recording and submit/present.
+- `.gpu.csv` records the renderer's timestamp interval through composition,
+  excluding subsequent UI commands. The next record resolves the previous
+  image after its fence. The final sample is read on orderly shutdown.
+  The engine's timestamp counter wrap handling and GPU pass boundaries
+  apply. `gpu_world_ns` excludes AO. The five reported intervals cover
+  part of `gpu_ns`. This works independently of `SWT_GPUTIME`.
+  The same row reports bytes copied (`vertex_bytes`), bytes left in place
+  (`reused_bytes`) and CPU time for the reuse check and any copy
+  (`vertex_copy_ns`). These counters are available even if GPU timestamps
+  are unavailable. They measure writes to mapped memory, not PCIe traffic.
+- `.wait.csv` records the result and return time of presentation waits where
+  supported. Startup waits can precede the first game image. Wait completion
+  approximates display timing. It does not measure physical scanout.
+
+Join the files using the process-local image number for GPU data and a
+unique, nonzero Vulkan present ID for waits. One scene can be drawn many
+times. The scene number and serial are consistency checks. For example:
+
+```powershell
+python tools/presentation_report.py --prefix swt-on --first 2600 --last 3199 --out yavin.csv
+python tools/presentation_report.py --log frames.log --out legacy.csv
+```
+
+The second command also accepts the shared P/S layout of TLW's
+`LW_FRAMELOG`. Legacy logs cannot identify individual GPU samples and
+give no Vulkan result. The exporter leaves unavailable fields empty.
+`gpu_valid=0` means an unsupported or unreadable query. A blank value
+means there was no corresponding sample. In particular, `--frames`
+can stop the process from the game thread with a query or wait pending.
+Use a measurement window inside the capture. Never interpret missing
+samples as zero elapsed time or a missed refresh.
+
+### Widescreen fills (phase 4F)
+
+When SWT widens a world or shared-world viewport, it checks the existing
+98 % depth cutoff before projecting a triangle (SWT #210), so near
+triangles are never projected just to be rejected. The shared-edge pass
+still widens both halves of a quad together, and overlays keep their
+full-screen and backdrop rules. Vertex buffers matched byte for byte on
+4,701 states in Yavin, Hoth and Endor at 4:3, 16:9 and 21:9.
+
+### Where SWT stands after the Motion Smooth block (19 December 2026)
+
+The Motion Smooth optimization block closed with SWT #213 and update 45.
+Both builds then used NicoEngine `81b7d37` with all Real3D optimizations
+through phase 4 enabled, including fast links. SWT retained its own
+scene builder and camera tracking.
+
+Measured on the CPU, scene builder only, as each PR computed it from
+unrounded data. None of these is a frame rate, and none is chained with
+the engine's cumulative estimate for TLW and LAM:
+
+| Change | What is timed | Yavin | Hoth | Endor |
+| --- | --- | ---: | ---: | ---: |
+| NicoEngine #225, fast links (SWT #209) | `link_vertices` only | -11.7 % | -5.7 % | -4.8 % |
+| NicoEngine #229 (SWT #213) | full builder, mean of 4 medians | 5.909 to 5.787 ms (-2.06 %) | 0.962 to 0.921 ms (-4.20 %) | 0.944 to 0.904 ms (-4.23 %) |
+| Phase 4F (SWT #210), 16:9 / 21:9 | `r3d_widen_screen_fills` only | -26.3 / -20.7 % | -59.6 / -60.7 % | -56.4 / -56.3 % |
+
+Checks for #213: 29/29 tests; geometry, previous positions, movement counts
+and view parameters matched on 1,567 recorded states; 60 RGB frame pairs
+matched at 16:9 (interpolation 0.5 and 1.0, cinema effects off in Yavin);
+all 1,567 scene states reached the renderer in automated 120 Hz runs.
+
+What came after this block is the renderer's: phase 5, below.
+
+## The renderer's code shared with the engine (phase 5)
+
+`StarWarsTrilogy.exe` draws with its own renderer (`src/video`), and the
+module with the engine's. Since 19 December 2026 the executable replaces
+the infrastructure of its renderer with the engine's, one piece at a time.
+The game pins NicoEngine `2064332` (#238), and update 46 has all ten steps:
+
+| Step | Shared from the engine | SWT | Engine |
+| --- | --- | --- | --- |
+| 5A | Vertex buffer reuse, `render/vertex_upload.h` | #216 | #231 |
+| 5B | Start-up pipelines, `render/pipeline_build.h` | #217 | there already |
+| 5C | Four shaders | #218 | there already |
+| 5D | DLSS and DLAA, `render/dlss*` | #219 | #232 |
+| 5E | Dynamic resolution, `render/dynamic_resolution.h` | #220 | #233 |
+| 5F | Temporal sampling, `render/temporal_sampling.h` | #221 | #234 |
+| 5G | Mapped buffers, `render/mapped_buffer.h` | #225 | #235 |
+| 5H | Images and render targets, `render/real3d_targets.h` | #226 | #236 |
+| 5I | Texture uploads, `render/texture_uploads.h` | #227 | #237 |
+| 5J | Texture RAM rows, `render/texture_rows.h` | #228 | #238 |
+
+Each step drew the same picture as the one before in Yavin, Hoth and Endor
+(60 to 160 RGB pairs, pixel by pixel). The timings below cover one piece
+each. None is a frame rate, and they are not to be added up.
+
+Still the game's own: the world, ambient occlusion and composition shaders
+(`src/video/shaders`), the ray tracing (`r3d_raytrace.*`), the atmosphere,
+the 2D layers, the menu overlay's drawing (`ui_overlay.*`) and the window
+with its Vulkan device (`vk_presenter.*`). The engine has its own version of
+all of them, with this game's touches, and draws the module with it. Both
+pictures are still to be compared before the executable can take the
+engine's renderer whole, as The Lost World did (the engine's
+`docs/SHARED_RENDERER.md`).
 
 ### Vertex buffer reuse (phase 5A)
 
@@ -268,175 +464,6 @@ one in full, then compares groups of eight rows with the last snapshot it
 staged. When several updates arrive before a draw, their ranges accumulate
 and the last write to each row wins. This also works when the host skips
 an intermediate frame. The module API and snapshot format are unchanged.
-
-### Compact world history (on by default)
-
-Both builds use the kit's reusable `FrameTable` storage in SWT's own world
-tracker. Set `NICO_R3D_WORLD_COMPACT=0` before starting the game or the
-host to restore the original maps. Each tracker reads the setting once.
-An unset or empty value and `1` select compact history. Other values use
-the original maps. Copy pairing and direct output are independent.
-
-The tracker still estimates camera motion from both instance paths and
-model occurrences. Compact mode keeps the 120-frame appearance history
-only when `SWT_APPEAR_FADE` is set. The trench depth fade is separate.
-The `scene_world` and `scene_world_fade` tests compare the two modes
-across path changes, repeated models, an empty frame and a restart.
-
-### Fast copy pairing (on by default)
-
-Both builds use the engine's `model3/motion/copy_pairing.h` to match copies
-on the same path. They use bounded matching, reusable frame tables and the
-engine's run-based remapper by default. Set `NICO_R3D_PAIR_COPIES=0` before
-starting the game or the host for reference storage and SWT's original
-remap loop. Each builder reads the setting once. An unset or empty value
-and `1` select fast pairing. Other values select the reference path.
-
-In both modes SWT then recovers scenery that changes viewport on Hoth.
-Only VROM models qualify. Polygon RAM can hold a different object on the
-next frame (#80). SWT applies the completed map once to each stream of
-visible and hidden corner keys, then saves the corrected instances for the next
-frame. An empty frame clears the history. The `scene_copy_pairing` test
-covers both modes with and without hidden faces.
-
-### Direct opaque output (on by default)
-
-Both the standalone game and the NicoEngine module use direct output
-by default through `model3/scene/viewport_pass.h`. Set
-`NICO_R3D_DIRECT_EMIT=0` before starting the game or the host to restore
-staged output. Unset it or set it to `1` to use direct output again.
-An empty value uses the default. Other nonempty values select staged
-output. Each builder reads the setting once at construction.
-
-In direct mode the walker writes opaque vertices and their keys into
-the final buffers. Instance ranges are made relative to their viewport
-before world tracking. Translucent faces still follow the opaque pass.
-The module already writes hidden faces directly and their ranges stay
-relative to the viewport's first hidden vertex. The model viewer keeps
-staging so that centring its models cannot move an earlier viewport.
-
-### Scene profiling (off by default)
-
-SWT keeps its own builder (`NICO_GAME_KIT board sound motion`). Both the
-executable and the module use NicoEngine's `SceneProfile` inside that
-builder. Set `NICO_R3D_PROFILE` to a file prefix before starting the game
-or host. The parent directory must exist. The first builder opens
-`<prefix>.scene.csv` for writing, replacing an earlier file with that name.
-Use a separate prefix for each run. For example, from PowerShell:
-
-```powershell
-$env:NICO_R3D_PROFILE = "swt-on"
-.\StarWarsTrilogy.exe --no-menu
-$env:NICO_R3D_PROFILE = "swt-off"
-.\StarWarsTrilogy.exe --no-menu --no-interp
-Remove-Item Env:NICO_R3D_PROFILE
-```
-
-Enable Motion Smooth in settings for the first run. Each row describes
-one call to `build`, including synchronous calls with interpolation off.
-Several images may use that scene. The standalone renderer does not write
-the engine's `.render.csv`. Its existing `SWT_FRAMELOG` still records
-preparation (`R`, asynchronous only) and presentation (`P`).
-
-Use NicoEngine's `tools/model3/profile_report.py` on the scene files.
-Choose matching 3D frame ranges with `--first` and `--last`. The walk
-includes setup and model processing. `models_ns` is part of `walk_ns`.
-Set `NICO_R3D_PROFILE_VERTICES=1` only for a separate diagnostic run.
-It measures the remaining position transforms and vertex attributes after
-SWT's first-corner visibility check. This adds a clock read at each end
-of each block and the time is already included in `models_ns`.
-
-In SWT, `hud_ns` covers the screen pass after sorting and letterbox
-removal, including world lighting, glows, HUD and sky. There is no
-separate texture pack stage. `pair_copies_ns` covers copy matching,
-`rigid_ns` combines setup and observation, and `link_vertices_ns` covers
-the active triangle or polygon path. Explosions and fixed native geometry
-follow linking in `post_other_ns`. The old `R` field `pair` combines
-several of these costs. CSV formatting and reuse analysis happen after
-`build_ns` ends and still cost the caller time.
-
-### Standalone GPU and presentation timing
-
-With the same `NICO_R3D_PROFILE` prefix, the game window also writes three
-files. Use a different prefix for every process and run. Read these files
-after the process has stopped. The module uses its host's renderer instead.
-
-- `.present.csv` records each window image submitted for presentation and
-  the Vulkan result as an unsigned 32-bit value. A resize that prevents
-  recording produces no row. Menu-only images have `rendered=0`. The
-  interpolation fraction sent to the renderer is scaled by one million.
-  CPU times separate the fence, acquire, recording and submit/present.
-- `.gpu.csv` records the renderer's timestamp interval through composition,
-  excluding subsequent UI commands. The next record resolves the previous
-  image after its fence. The final sample is read on orderly shutdown.
-  The engine's timestamp counter wrap handling and GPU pass boundaries
-  apply. `gpu_world_ns` excludes AO. The five reported intervals cover
-  part of `gpu_ns`. This works independently of `SWT_GPUTIME`.
-  The same row reports bytes copied (`vertex_bytes`), bytes left in place
-  (`reused_bytes`) and CPU time for the reuse check and any copy
-  (`vertex_copy_ns`). These counters are available even if GPU timestamps
-  are unavailable. They measure writes to mapped memory, not PCIe traffic.
-- `.wait.csv` records the result and return time of presentation waits where
-  supported. Startup waits can precede the first game image. Wait completion
-  approximates display timing. It does not measure physical scanout.
-
-Join the files using the process-local image number for GPU data and a
-unique, nonzero Vulkan present ID for waits. One scene can be drawn many
-times. The scene number and serial are consistency checks. For example:
-
-```powershell
-python tools/presentation_report.py --prefix swt-on --first 2600 --last 3199 --out yavin.csv
-python tools/presentation_report.py --log frames.log --out legacy.csv
-```
-
-The second command also accepts the shared P/S layout of TLW's
-`LW_FRAMELOG`. Legacy logs cannot identify individual GPU samples and
-give no Vulkan result. The exporter leaves unavailable fields empty.
-`gpu_valid=0` means an unsupported or unreadable query. A blank value
-means there was no corresponding sample. In particular, `--frames`
-can stop the process from the game thread with a query or wait pending.
-Use a measurement window inside the capture. Never interpret missing
-samples as zero elapsed time or a missed refresh.
-
-### Widescreen fills (phase 4F)
-
-When SWT widens a world or shared-world viewport, it checks the existing
-98 % depth cutoff before projecting a triangle (SWT #210), so near
-triangles are never projected just to be rejected. The shared-edge pass
-still widens both halves of a quad together, and overlays keep their
-full-screen and backdrop rules. Vertex buffers matched byte for byte on
-4,701 states in Yavin, Hoth and Endor at 4:3, 16:9 and 21:9.
-
-### Where SWT stands after the Motion Smooth block (19 December 2026)
-
-The Motion Smooth optimization block closed with SWT #213 and update 45.
-Both builds then used NicoEngine `81b7d37` with all Real3D optimizations
-through phase 4 enabled, including fast links. SWT retained its own
-scene builder and camera tracking.
-
-Measured on the CPU, scene builder only, as each PR computed it from
-unrounded data. None of these is a frame rate, and none is chained with
-the engine's cumulative estimate for TLW and LAM:
-
-| Change | What is timed | Yavin | Hoth | Endor |
-| --- | --- | ---: | ---: | ---: |
-| NicoEngine #225, fast links (SWT #209) | `link_vertices` only | -11.7 % | -5.7 % | -4.8 % |
-| NicoEngine #229 (SWT #213) | full builder, mean of 4 medians | 5.909 to 5.787 ms (-2.06 %) | 0.962 to 0.921 ms (-4.20 %) | 0.944 to 0.904 ms (-4.23 %) |
-| Phase 4F (SWT #210), 16:9 / 21:9 | `r3d_widen_screen_fills` only | -26.3 / -20.7 % | -59.6 / -60.7 % | -56.4 / -56.3 % |
-
-Checks for #213: 29/29 tests; geometry, previous positions, movement counts
-and view parameters matched on 1,567 recorded states; 60 RGB frame pairs
-matched at 16:9 (interpolation 0.5 and 1.0, cinema effects off in Yavin);
-all 1,567 scene states reached the renderer in automated 120 Hz runs.
-
-`StarWarsTrilogy.exe` still draws with its own renderer; only the module
-uses NicoEngine's full renderer. Phase 5A shares the vertex upload logic
-with the executable. Phase 5B shares pipeline creation and 5C shares
-four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
-resolution controller and 5F shares temporal sampling. Phase 5G shares
-mapped buffers and vertex buffer growth. Phase 5H shares Vulkan images
-and render targets. Phase 5I shares batched texture uploads and 5J shares
-texture RAM transfers. The game keeps its own scene layout and window.
 
 ## The pieces
 
