@@ -22,6 +22,7 @@
 #include "vk_presenter.h"
 #include "render/mapped_buffer.h"
 #include "render/real3d_targets.h"
+#include "render/texture_uploads.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -180,9 +181,6 @@ private:
     bool back_layer_extended() const;
     // w, h: the 3D image as drawn; up_w, up_h: as DLSS hands it on (the same but with DLSS upscaling)
     bool ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
-    void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                     const std::vector<uint8_t>& rgba,
-                     std::unordered_map<uint32_t, Image>& images);   // the slot's previous picture (in images) is freed
 
     // record(), pass by pass. Frame: what they all need; ComposePush: the
     // push constants of compose.frag (both defined in r3d_renderer.cpp)
@@ -298,6 +296,7 @@ private:
     bool layers_dirty_ = false;
     int tex_y0_ = 0, tex_y1_ = 0;
 
+    nico::TextureUploads uploads_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // backdrop pictures by slot
     std::unordered_map<uint32_t, Image> native_images_;    // a native scene's own images by slot (r3d.frag native_images)
     VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE, overlay_sampler_ = VK_NULL_HANDLE;

@@ -457,11 +457,14 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     init_log("placeholder pictures");
     if (no_indexing_) {   // nothing may be left unwritten: a clear pixel in the one slot of the array
         const std::vector<uint8_t> clear(4, 0);
-        upload_slot(compose_set_, 3, overlay_sampler_, 0, 1, 1, clear, overlay_images_);
+        if (!uploads_.enqueue(vk, compose_set_, 3, overlay_sampler_, 0, 1, 1, clear, &overlay_images_))
+            return fail("the overlay placeholder");
     }
     {   // a native scene's images: a white pixel in each slot until it has its own
         const std::vector<uint8_t> white(4, 255);
-        for (uint32_t i = 0; i < R3D_NATIVE_SLOTS; i++) upload_slot(r3d_set_, 1, native_sampler_, i, 1, 1, white, native_images_);
+        for (uint32_t i = 0; i < R3D_NATIVE_SLOTS; i++)
+            if (!uploads_.enqueue(vk, r3d_set_, 1, native_sampler_, i, 1, 1, white, &native_images_))
+                return fail("the native image placeholders");
     }
     init_log("pipelines (the driver compiles the shaders)");
     bool pipelines = create_pipelines();
@@ -873,88 +876,16 @@ void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0,
     }
 }
 
-void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                              const std::vector<uint8_t>& rgba, std::unordered_map<uint32_t, Image>& images) {
-    {
-        if (w <= 0 || h <= 0) return;
-        uint32_t mips = 1;
-        while ((std::max(w, h) >> mips) > 0) mips++;
-        Image img;
-        if (!img.create_texture(dev_, vk_->gpu(), uint32_t(w), uint32_t(h), mips)) return;
-
-        Buffer staging;
-        if (!create_buffer(staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
-            destroy_image(img);
-            return;
-        }
-        memcpy(staging.mapped, rgba.data(), rgba.size());
-        vk_->run_once([&](VkCommandBuffer cmd) {
-            auto barrier = [&](uint32_t level, VkImageLayout from, VkImageLayout to) {
-                VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-                b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-                b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-                b.oldLayout = from;
-                b.newLayout = to;
-                b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.image = img.image;
-                b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1};
-                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
-                                     nullptr, 0, nullptr, 1, &b);
-            };
-            barrier(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-            VkBufferImageCopy c{};
-            c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            c.imageExtent = {img.w, img.h, 1};
-            vkCmdCopyBufferToImage(cmd, staging.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-            // Mip chain: each level is a filtered blit of the previous one
-            for (uint32_t l = 1; l < mips; l++) {
-                barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                barrier(l, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-                VkImageBlit blit{};
-                blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1};
-                blit.srcOffsets[1] = {int32_t(std::max(1u, img.w >> (l - 1))), int32_t(std::max(1u, img.h >> (l - 1))), 1};
-                blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
-                blit.dstOffsets[1] = {int32_t(std::max(1u, img.w >> l)), int32_t(std::max(1u, img.h >> l)), 1};
-                vkCmdBlitImage(cmd, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img.image,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-                barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
-            barrier(mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        });
-        destroy_buffer(staging);
-        img.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        VkDescriptorImageInfo info{sampler, img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wr.dstSet = set;
-        wr.dstBinding = binding;
-        wr.dstArrayElement = slot;
-        wr.descriptorCount = 1;
-        wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        wr.pImageInfo = &info;
-        // The slot's previous picture is no longer needed
-        auto old = images.find(slot);
-        if (old != images.end()) {
-            vkDeviceWaitIdle(dev_);   // frames in flight may still read it
-            destroy_image(old->second);
-        }
-        vkUpdateDescriptorSets(dev_, 1, &wr, 0, nullptr);
-        images[slot] = img;
-    }
-}
-
 void R3DRenderer::add_sky_pictures(const std::vector<RgbaImage>& images) {
     for (const RgbaImage& src : images)
         if (src.slot < overlay_slots_)
-            upload_slot(compose_set_, 3, overlay_sampler_, src.slot, src.w, src.h, src.rgba, overlay_images_);
+            uploads_.enqueue(*vk_, compose_set_, 3, overlay_sampler_, src.slot, src.w, src.h, src.rgba, &overlay_images_);
 }
 
-// (each slot already holds a placeholder: replacing it waits for the GPU, which
-// is no matter here, as these come while a stage loads behind the menu)
 void R3DRenderer::add_native_images(const std::vector<RgbaImage>& images) {
     for (const RgbaImage& src : images)
-        if (src.slot >= 1 && src.slot <= R3D_NATIVE_SLOTS && size_t(src.w) * src.h * 4 == src.rgba.size())
-            upload_slot(r3d_set_, 1, native_sampler_, src.slot - 1, src.w, src.h, src.rgba, native_images_);
+        if (src.slot >= 1 && src.slot <= R3D_NATIVE_SLOTS)
+            uploads_.enqueue(*vk_, r3d_set_, 1, native_sampler_, src.slot - 1, src.w, src.h, src.rgba, &native_images_);
 }
 
 // The background layers continue beside the 4:3 area only while the 3D
@@ -2117,6 +2048,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         gpu_time_mark(cmd, GPU_START);
     }
     f.vcount = scene_ ? scene_->vertices.size() : 0;
+    uploads_.flush(dev_, cmd);
     record_uploads(f);
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
@@ -2210,6 +2142,7 @@ void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
+    uploads_.destroy(dev_);
     if (query_image_.image) gpu_time_report(0, 0, true);
     for (auto p : {opaque_, translucent_, trans_depth_, shadow_, rays_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_})
         if (p) vkDestroyPipeline(dev_, p, nullptr);
