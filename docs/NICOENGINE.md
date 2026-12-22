@@ -65,7 +65,7 @@ reads `model3/kit.cmake`. The module requests `motion` in
 
 ### Triangle history and linking (on by default)
 
-Both builds use NicoEngine `65b797f` (#237). `VertexMotion::link_vertices`
+Both builds use NicoEngine `2064332` (#238). `VertexMotion::link_vertices`
 indexes each complete triangle and links its three corners together when
 the previous frame also has a triangle index. The kit validates the keys
 and falls back to individual lookups for irregular input. Visible and
@@ -254,8 +254,20 @@ draw. Shutdown also frees any uploads that never reached a draw.
 The same 64 MiB staging threshold applies to both renderers. Reaching it
 submits the pending batch immediately and waits for the queue. A 4096 by
 4096 RGBA image reaches this threshold on its own. SWT keeps its slot
-numbering, samplers and descriptor bindings. Texture RAM rows and 2D
-layers still follow their own update paths.
+numbering, samplers and descriptor bindings. The 2D layers have a separate update path.
+
+### Texture RAM rows (phase 5J)
+
+The game and the engine use `render/texture_rows.h` to stage writes to the
+Model 3 texture memory and record a single Vulkan copy with separate regions.
+The executable still gets the written rows directly from the board. It does
+not scan the 8 MiB texture memory for changes.
+
+The engine receives whole snapshots from game modules. It uploads the first
+one in full, then compares groups of eight rows with the last snapshot it
+staged. When several updates arrive before a draw, their ranges accumulate
+and the last write to each row wins. This also works when the host skips
+an intermediate frame. The module API and snapshot format are unchanged.
 
 ### Compact world history (on by default)
 
@@ -423,8 +435,8 @@ with the executable. Phase 5B shares pipeline creation and 5C shares
 four shaders. Phase 5D shares DLSS and DLAA, 5E shares the dynamic
 resolution controller and 5F shares temporal sampling. Phase 5G shares
 mapped buffers and vertex buffer growth. Phase 5H shares Vulkan images
-and render targets. Phase 5I shares batched texture uploads. The game
-keeps its own scene layout and window.
+and render targets. Phase 5I shares batched texture uploads and 5J shares
+texture RAM transfers. The game keeps its own scene layout and window.
 
 ## The pieces
 
