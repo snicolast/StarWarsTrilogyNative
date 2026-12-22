@@ -62,6 +62,12 @@ unseen, DOGFIGHT's scene, --trace / --diff / --frames' report) and
 `src/audio/cabinet_sound.cpp` (the music board, the explosions' voices, the
 loud effects raised, DOGFIGHT's engines).
 
+The renderer is the game's (`src/video`: `r3d_renderer.*`, `r3d_raytrace.*`, `vk_presenter.*`, its shaders).
+Since update 46 it takes from the same engine commit what does not decide the picture: vertex reuse, pipeline
+creation, DLSS and DLAA, dynamic resolution, temporal sampling, buffers, render targets, texture uploads and four
+shaders (`docs/NICOENGINE.md`, "The renderer's code shared with the engine"). Inside the engine, the game's module
+is drawn by the engine's own renderer.
+
 ## Debugging switches
 
 Logs, recordings and test aids are turned on with environment variables (`SWT_FILM`, `SWT_GPUTIME`,
