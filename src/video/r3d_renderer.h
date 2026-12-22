@@ -22,6 +22,7 @@
 #include "vk_presenter.h"
 #include "render/mapped_buffer.h"
 #include "render/real3d_targets.h"
+#include "render/texture_rows.h"
 #include "render/texture_uploads.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
@@ -294,7 +295,7 @@ private:
     std::vector<float> back_rows_ = std::vector<float>(384 * 4);   // per back layer row: colour sum, pixels
     float back_luma_ = 0;   // average brightness of the back layer (0..1, set_layers)
     bool layers_dirty_ = false;
-    int tex_y0_ = 0, tex_y1_ = 0;
+    nico::TextureRows texture_rows_;
 
     nico::TextureUploads uploads_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // backdrop pictures by slot
