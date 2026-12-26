@@ -107,8 +107,17 @@ inline int follows(const R3DViewport& v) {
     return 0;
 }
 
-// Nothing the game draws is known to be a shadow's patch
-inline bool drawn_shadow(const R3DVertex&) { return false; }
+// The game's shadow under a walker on Hoth's snow: self-lit, half see-through
+// polygons with no texture, in one of two blue greys (91, 101 or 102, 114) no
+// other polygon of that kind was seen in. The engine leaves them out where it
+// casts the sun's shadows itself; the game's own renderer hardly shows them
+// (its soft particles fade whatever see-through lies on the ground). Not the
+// soldiers' in the base's tunnel (nearly black, and lit): there is no sun there
+inline bool drawn_shadow(const R3DVertex& x) {
+    const uint32_t rgb = x.color & 0x00FFFFFFu;
+    return (x.flags & (R3D_WORLD | R3D_LUMINOUS | R3D_TEXTURED)) == (R3D_WORLD | R3D_LUMINOUS) && (x.color >> 24) < 255 &&
+           (rgb == 0x0072655Bu || rgb == 0x0072665Bu);
+}
 
 // No rain of its own
 inline bool rain(const R3DVertex&) { return false; }
