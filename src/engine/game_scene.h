@@ -107,8 +107,15 @@ inline int follows(const R3DViewport& v) {
     return 0;
 }
 
-// Nothing the game draws is known to be a shadow's patch
-inline bool drawn_shadow(const R3DVertex&) { return false; }
+// The game's shadow under a walker or a soldier (Hoth): black, self-lit,
+// see-through polygons with no texture, in the world, as Sega Rally 2's under
+// its cars. The engine leaves them out where it casts the sun's shadows
+// itself; the game's own renderer never showed them (its soft particles fade
+// whatever see-through lies on the ground)
+inline bool drawn_shadow(const R3DVertex& x) {
+    return (x.flags & (R3D_WORLD | R3D_LUMINOUS | R3D_TEXTURED)) == (R3D_WORLD | R3D_LUMINOUS) && (x.color & 0x00FFFFFFu) == 0 &&
+           (x.color >> 24) < 255;
+}
 
 // No rain of its own
 inline bool rain(const R3DVertex&) { return false; }
