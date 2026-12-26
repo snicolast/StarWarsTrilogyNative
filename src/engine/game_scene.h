@@ -110,7 +110,7 @@ inline int follows(const R3DViewport& v) {
 // The game's shadow under a walker on Hoth's snow: self-lit, half see-through
 // polygons with no texture, in one of two blue greys (91, 101 or 102, 114) no
 // other polygon of that kind was seen in. The engine leaves them out where it
-// casts the sun's shadows itself; the game's own renderer never showed them
+// casts the sun's shadows itself; the game's own renderer hardly shows them
 // (its soft particles fade whatever see-through lies on the ground). Not the
 // soldiers' in the base's tunnel (nearly black, and lit): there is no sun there
 inline bool drawn_shadow(const R3DVertex& x) {
