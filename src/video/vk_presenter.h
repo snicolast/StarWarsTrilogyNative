@@ -69,6 +69,11 @@ public:
     // The monitor's resolutions in pixels (its usual modes, each size once, smallest first)
     std::vector<std::pair<int, int>> display_modes() const;
     void close() { quit_ = true; }
+    // Why the GPU can draw no more (its driver stopped answering), empty while
+    // it can. pump() then returns false, as when the window is closed
+    const std::string& failure() const { return failure_; }
+    // The driver's name and version, as it gives them
+    const std::string& driver() const { return driver_; }
     // VSYNC: 1 on (FIFO). 0 off: each image goes out as soon as it is drawn, without
     // waiting for the monitor's refresh (tearing; mailbox if the driver has no
     // immediate mode). 2 adaptive: FIFO_RELAXED, a late image goes out at once
@@ -191,7 +196,9 @@ private:
     uint32_t queue_family_ = 0;
     unsigned timestamp_bits_ = 0;
     VkQueue queue_ = VK_NULL_HANDLE;
-    std::string device_name_;
+    std::string device_name_, driver_;
+    std::string failure_;
+    void fail(const char* step, VkResult r);
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::string pipeline_cache_file_;
     size_t pipeline_cache_saved_ = 0;   // bytes of the file as last loaded or written
