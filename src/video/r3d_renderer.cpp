@@ -306,6 +306,16 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     li.bindingCount = r3d_bindings;
     li.pBindings = b0;
+    // An image bound while a pass draws into it (or before its first use) is
+    // not read by that pass. Vulkan takes it only where the binding says so
+    // (issue #234: an error in the validation layers in every frame). Here the
+    // world depth, written by the same pass that has it bound
+    const VkDescriptorBindingFlags unread = vk.descriptor_indexing() ? VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT : 0;
+    const VkDescriptorBindingFlags rflags[8] = {0, 0, 0, 0, 0, unread, 0, 0};
+    VkDescriptorSetLayoutBindingFlagsCreateInfo rfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+    rfi.bindingCount = r3d_bindings;
+    rfi.pBindingFlags = rflags;
+    li.pNext = &rfi;
     if (vkCreateDescriptorSetLayout(dev_, &li, nullptr, &r3d_set_layout_) != VK_SUCCESS)
         return fail("the 3D descriptor layout");
     // 7: alpha of the 3D image (in red), 8: bloom, 9: backdrop picture coordinates,
@@ -323,7 +333,9 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         no_indexing_ ? 0
                      : VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT |
                            (update_after_bind_ ? VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT : 0);
-    VkDescriptorBindingFlags cflags[12] = {0, 0, 0, array_flags, 0, 0, 0, 0, 0, 0, 0, 0};
+    // (8, 10 to 13: the bloom, the shafts, the exposure and the diffusion are
+    // each drawn with this same set, by a mode of compose.frag that does not read them)
+    VkDescriptorBindingFlags cflags[12] = {0, 0, 0, array_flags, 0, 0, unread, 0, unread, unread, unread, unread};
     VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
     bfi.bindingCount = 12;
     bfi.pBindingFlags = cflags;

@@ -311,6 +311,7 @@ add_executable(StarWarsTrilogy WIN32
     src/runtime/app_files.cpp
     src/runtime/app_input.cpp
     src/runtime/app_prep.cpp
+    src/runtime/crash_log.cpp
     src/runtime/settings_bridge.cpp
     src/runtime/env_switches.cpp
     ${NICO_KIT_BOARD_SOURCES}

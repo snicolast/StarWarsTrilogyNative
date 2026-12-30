@@ -569,6 +569,14 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
                         "it will be very slow\n", device_name_.c_str());
     if (rendering_ext) printf("[vulkan] Vulkan 1.2 with VK_KHR_dynamic_rendering\n");
 
+    {
+        VkPhysicalDeviceDriverProperties d{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        p.pNext = &d;
+        vkGetPhysicalDeviceProperties2(gpu_, &p);
+        driver_ = std::string(d.driverName) + " " + d.driverInfo;
+    }
+
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = queue_family_;
@@ -693,8 +701,11 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features.pNext = rendering_ext ? static_cast<void*>(&fdyn) : static_cast<void*>(&f13);
     features.features.samplerAnisotropy = VK_TRUE;
-    // DLAA: the translucent pass blends colour but leaves the motion vectors alone
-    features.features.independentBlend = with_ngx ? VK_TRUE : VK_FALSE;
+    {   // The 3D pass blends its images apart (the colour, the motion vectors, the glow), with DLSS or without
+        VkPhysicalDeviceFeatures have;
+        vkGetPhysicalDeviceFeatures(gpu_, &have);
+        features.features.independentBlend = have.independentBlend;
+    }
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &features;
     dci.queueCreateInfoCount = 1;
@@ -760,6 +771,15 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     if (!create_swapchain()) return false;
     show_wait();
     return true;
+}
+
+// The GPU will not draw again (VK_ERROR_DEVICE_LOST, or work it did not take,
+// whose fence would be waited for forever): said once, and the program ends
+void VkPresenter::fail(const char* step, VkResult r) {
+    if (!failure_.empty()) return;
+    failure_ = "The graphics driver failed: " + std::string(step) + " (" + std::to_string(int(r)) + ")";
+    fprintf(stderr, "[vulkan] %s\n", failure_.c_str());
+    quit_ = true;
 }
 
 bool VkPresenter::create_swapchain() {
@@ -906,7 +926,7 @@ void VkPresenter::run_once(const std::function<void(VkCommandBuffer)>& fn) {
 }
 
 void VkPresenter::frame(const RecordFn& record) {
-    if (!device_) return;
+    if (!device_ || !failure_.empty()) return;
     if (resized_) {
         vkDeviceWaitIdle(device_);
         if (!create_swapchain()) { Sleep(16); return; }
@@ -915,11 +935,13 @@ void VkPresenter::frame(const RecordFn& record) {
     if (!swapchain_) return;
 
     double t0 = seconds();
-    vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX);
+    VkResult r = vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX);
+    if (r != VK_SUCCESS) return fail("waiting for the last picture", r);
     double t_fence = seconds();
     uint32_t index = 0;
-    VkResult r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, acquired_, VK_NULL_HANDLE, &index);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) { resized_ = true; return; }
+    r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, acquired_, VK_NULL_HANDLE, &index);
+    if (r == VK_ERROR_DEVICE_LOST) return fail("taking an image of the window", r);
+    if (r < 0) { resized_ = true; return; }   // (no image was given: out of date, or the window's surface lost)
     vkResetFences(device_, 1, &fence_);
     double t1 = seconds();
 
@@ -973,7 +995,8 @@ void VkPresenter::frame(const RecordFn& record) {
     si.pCommandBuffers = &cmd_;
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &rendered_[index];
-    vkQueueSubmit(queue_, 1, &si, fence_);
+    r = vkQueueSubmit(queue_, 1, &si, fence_);
+    if (r != VK_SUCCESS) return fail("drawing a picture", r);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -990,6 +1013,7 @@ void VkPresenter::frame(const RecordFn& record) {
         pi.pNext = &pid;
     }
     r = vkQueuePresentKHR(queue_, &pi);
+    if (r == VK_ERROR_DEVICE_LOST) return fail("showing a picture", r);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) resized_ = true;
     double t3 = seconds();
     timing_.gpu_wait += t1 - t0;

@@ -27,6 +27,7 @@
 #include <mmsystem.h>   // timeBeginPeriod
 #include <windowsx.h>   // GET_X_LPARAM
 
+#include "crash_log.h"
 #include "gamepad.h"
 #include "gun_outputs.h"
 #include "inputs.h"
@@ -261,6 +262,7 @@ int main(int argc, char** argv) {
 #else
     mac_enter_game_folder();
 #endif
+    crash_log_install();
 #ifdef __APPLE__
     // Both cost almost nothing on Apple's GPUs (--msaa and --aniso still win)
     g_opt.msaa = 8;
@@ -321,6 +323,7 @@ int main(int argc, char** argv) {
         g_frame_limit = 600;
     }
     g_collect_stats = g_frame_limit != INT32_MAX;   // report() prints them when the run ends
+    if (g_opt.headless) crash_log_quiet();
     printf("Star Wars Trilogy Native (%s)\n", g_opt.headless ? "no window" : "Vulkan window, 3D + 2D");
     {
         std::vector<uint8_t> program, samples, dsb_program, dsb_mpeg;
@@ -389,7 +392,8 @@ int main(int argc, char** argv) {
                     "Star Wars Trilogy Native", MB_OK | MB_ICONERROR);
         return 1;
     }
-    printf("GPU: %s\n", presenter.device_name().c_str());
+    printf("GPU: %s (driver %s)\n", presenter.device_name().c_str(), presenter.driver().c_str());
+    crash_log_gpu(presenter.device_name() + ", driver " + presenter.driver());
     g_pads.trigger_rumble = g_opt.trigger_rumble;
     g_pads.init();
     // Windows' messages taken between the slow steps below (the main loop takes
@@ -1393,6 +1397,9 @@ int main(int argc, char** argv) {
             last_title = now;
         }
     }
+    // The GPU stopped answering: written down before anything else is asked of it
+    const std::string gpu_failure = presenter.failure();
+    if (!gpu_failure.empty()) crash_log_write(gpu_failure);
     // Orderly exit: park the game thread, stop the audio, then the video
     stop_threads();
     g_quit = true;
@@ -1410,6 +1417,10 @@ int main(int argc, char** argv) {
     renderer.shutdown();
     presenter.shutdown();
     g_pads.shutdown();
+    if (!gpu_failure.empty())   // (the window is gone: nothing covers it)
+        MessageBoxA(nullptr, "The graphics driver stopped answering, and the game had to close. Updating the graphics driver may fix it.\n\n"
+                             "The details are in save\\crash.txt, in the game's folder.",
+                    "Star Wars Trilogy Native", MB_OK | MB_ICONERROR);
     if (restart) {   // RESTART NOW: the same program, command line and folder, straight to the main menu
         printf("[menu] restarting\n");
         fflush(stdout);
