@@ -179,7 +179,7 @@ const Frontend::OptionTab Frontend::OPTION_TABS[] = {
     {OPT_EXPERIENCE, EXPERIENCE_TAB, L"EDITION"}, {OPT_ARCADE_ASPECT, EXPERIENCE_TAB},
     {OPT_TELEMETRY, EXPERIENCE_TAB, L"EXPERIMENTAL"}, {OPT_TELEMETRY_FORMAT, EXPERIENCE_TAB},
     {OPT_DISPLAY, DISPLAY_TAB, L"SCREEN"}, {OPT_RESOLUTION, DISPLAY_TAB}, {OPT_ASPECT, DISPLAY_TAB}, {OPT_SCALE, DISPLAY_TAB}, {OPT_MOTION, DISPLAY_TAB},
-    {OPT_VSYNC, DISPLAY_TAB}, {OPT_MAXFPS, DISPLAY_TAB}, {OPT_BGFPS, DISPLAY_TAB}, {OPT_AA, DISPLAY_TAB},
+    {OPT_VSYNC, DISPLAY_TAB}, {OPT_SYNC, DISPLAY_TAB}, {OPT_MAXFPS, DISPLAY_TAB}, {OPT_BGFPS, DISPLAY_TAB}, {OPT_AA, DISPLAY_TAB},
     {OPT_SAT, DISPLAY_TAB, L"PICTURE"}, {OPT_GAMMA, DISPLAY_TAB}, {OPT_SHARPEN, DISPLAY_TAB},
     {OPT_SUN, GRAPHICS_TAB, L"LIGHTING"}, {OPT_SHADOWS, GRAPHICS_TAB}, {OPT_HDR, GRAPHICS_TAB}, {OPT_AO, GRAPHICS_TAB},
     {OPT_BLOOM, GRAPHICS_TAB}, {OPT_HAZE, GRAPHICS_TAB},
@@ -378,19 +378,27 @@ std::vector<Frontend::Item> Frontend::items() const {
                  settings.vsync == 2 ? L"In step with the refreshes while the game keeps up with them; when a picture is late it goes out at once (less stutter, it may tear then)"
                  : settings.vsync    ? L"Pictures in step with the monitor's refreshes: no tearing"
                                      : L"Less latency; the picture may tear without G-SYNC or FreeSync"},
+                {OPT_SYNC, L"SYNC TO MONITOR", on_off(settings.sync_monitor),
+                 !settings.sync_monitor ? std::wstring(L"For a monitor set to about 57.5 Hz: one frame of the game for each refresh, without the small stutter of MOTION ORIGINAL")
+                 : !settings.vsync ? std::wstring(L"Waiting for VSYNC: turn it on.  Until then the game keeps its own clock")
+                 : sync_hz == 57 || sync_hz == 58 ? std::wstring(L"One frame of the game for each refresh of the monitor")
+                             : L"The monitor is at " + std::to_wstring(sync_hz) + L" Hz: set it to 57 or 58 Hz (57.5).  Until then the game keeps its own clock"},
                 {OPT_MAXFPS, L"MAX FPS",
                  settings.max_fps < 0    ? std::wstring(L"UNLIMITED")
                  : settings.max_fps == 0 ? L"MONITOR (" + std::to_wstring(refresh_hz) + L")"
                                          : std::to_wstring(settings.max_fps),
-                 !settings.smooth ? std::wstring(L"With MOTION ORIGINAL the game's own 57.5 frames are shown: nothing to set")
+                 settings.sync_monitor ? std::wstring(L"SYNC TO MONITOR draws one picture for each refresh: nothing to set")
+                 : !settings.smooth ? std::wstring(L"With MOTION ORIGINAL the game's own 57.5 frames are shown: nothing to set")
                  : settings.vsync ? std::wstring(L"Pictures a second at most; with VSYNC in whole refreshes (60 on a 120 Hz monitor: every other one).  Lower: less work for the GPU")
                                   : std::wstring(L"Pictures a second at most (UNLIMITED: as many as the GPU can).  Any number can go in settings.ini, e.g. max_fps = 117 for G-SYNC"),
-                 settings.smooth},
+                 settings.smooth && !settings.sync_monitor},
                 {OPT_BGFPS, L"BACKGROUND FPS", on_off(settings.background_fps),
                  L"On: 30 pictures a second at most while another window has the focus"},
                 {OPT_ASPECT, L"WIDESCREEN", ASPECT_NAMES[settings.aspect], ASPECT_HINTS[settings.aspect]},
-                {OPT_MOTION, L"MOTION", settings.smooth ? L"SMOOTH" : L"ORIGINAL",
-                 L"Smooth: the 3D is also drawn between the game's 57.5 frames, at your monitor's refresh rate"},
+                {OPT_MOTION, L"MOTION", settings.smooth && !settings.sync_monitor ? L"SMOOTH" : L"ORIGINAL",
+                 settings.sync_monitor ? L"SYNC TO MONITOR shows the game's own frames, one for each refresh: nothing is drawn between them"
+                                       : L"Smooth: the 3D is also drawn between the game's 57.5 frames, at your monitor's refresh rate",
+                 !settings.sync_monitor},
                 {OPT_VOLUME, L"EFFECTS", std::to_wstring(settings.volume), L"Volume of the sound effects and voices"},
                 {OPT_MUSIC, L"MUSIC", std::to_wstring(settings.music), L"Volume of the music"},
                 {OPT_MENU_MUSIC, L"MENU MUSIC", on_off(settings.menu_music),
@@ -631,9 +639,10 @@ void Frontend::activate(const Item& it, int dir) {
         push(Action::SettingsChanged);
         break;
     }
+    case OPT_SYNC: settings.sync_monitor = !settings.sync_monitor; push(Action::SettingsChanged); break;
     case OPT_BGFPS: settings.background_fps = !settings.background_fps; push(Action::SettingsChanged); break;
     case OPT_MAXFPS: {
-        if (!settings.smooth) break;
+        if (!settings.smooth || settings.sync_monitor) break;
         static const int STEPS[] = {0, 30, 60, 90, 120, 144, 165, 240, -1};   // MONITOR first, UNLIMITED last
         int n = int(std::size(STEPS)), i = -1;
         for (int k = 0; k < n; k++)
@@ -1741,6 +1750,7 @@ void Frontend::first_value(Id id) {
     case OPT_EXPLOSIONS: s.explosions = true; break;
     case OPT_VSYNC: s.vsync = 1; break;   // ON, ADAPTIVE, OFF
     case OPT_MAXFPS: s.max_fps = 0; break;
+    case OPT_SYNC: s.sync_monitor = false; break;
     case OPT_BGFPS: s.background_fps = true; break;
     case OPT_TRIGGERS: s.trigger_rumble = 0; break;
     case OPT_EXPERIENCE: s.experience = 0; break;

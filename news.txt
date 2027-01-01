@@ -11,6 +11,9 @@
 #   # ...          a comment, never shown
 # Newest entry at the top. Keep each one short: about ten lines fit.
 
+[48] 2027-01-01
+- Same as TLW: new SYNC TO MONITOR in DISPLAY, for monitors set to about 57.5 Hz. OFF by default
+
 [47] 2026-12-31
 - If the game stops because of an error, it now shows a message and saves the details in save\crash.txt
 

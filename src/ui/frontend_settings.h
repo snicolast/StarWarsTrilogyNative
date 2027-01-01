@@ -18,6 +18,9 @@ struct FrontendSettings {
     int res_w = 0, res_h = 0;  // RESOLUTION: the window's inside, or the full-screen mode (0: default window / the desktop's)
     int vsync = 1;             // VSYNC: 1 on (FIFO), 2 adaptive (FIFO_RELAXED), 0 off (IMMEDIATE, else MAILBOX)
     int max_fps = 0;           // MAX FPS: 0 the monitor's refresh rate, -1 UNLIMITED, else pictures a second at most
+    // SYNC TO MONITOR: on a monitor at about 57.5 Hz, one frame of the game for each refresh and none drawn
+    // between them (MOTION and MAX FPS then wait, as they were)
+    bool sync_monitor = false;
     bool background_fps = true;   // BACKGROUND FPS: 30 a second at most while another window has the focus
     int aspect = 1;    // widest 3D view: 0 4:3 (original), 1 16:9, 2 21:9, 3 32:9, 4 48:9, 5 AUTO (MAX_ASPECT in settings_bridge.cpp)
     int volume = 5;    // 0..10 (output gain): the sound effects and voices

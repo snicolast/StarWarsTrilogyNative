@@ -68,6 +68,7 @@ public:
     bool pad_prompts = false;   // a gamepad drives the menu: its buttons in the key help and hints, not the keyboard's
     std::vector<std::pair<int, int>> resolutions;   // the monitor's (app.cpp, VkPresenter::display_modes), smallest first
     int client_w = 0, client_h = 0, desktop_w = 0, desktop_h = 0;   // the window's inside, the desktop (app.cpp)
+    int sync_hz = 60;                               // the window's own monitor's (SYNC TO MONITOR: 57 or 58 is the game's)
     int refresh_hz = 60;                            // the monitor's (MAX FPS MONITOR)
 
     // DEBUG (Star Wars Trilogy): straight to a phase of a stage. StartDebug
@@ -122,7 +123,7 @@ private:
         // the settings' rows: OPT_DISPLAY first (key() and wheel(): an option row is one from it on)
         OPT_DISPLAY, OPT_VOLUME, OPT_MUSIC, OPT_SPEAKERS, OPT_REAR, OPT_SAMPLES, OPT_AA, OPT_HAZE, OPT_BLOOM, OPT_AO, OPT_SUN, OPT_SHADOWS, OPT_HDR, OPT_SHARPEN,
         OPT_SAT, OPT_GAMMA, OPT_MOTION, OPT_PAD_SPEED, OPT_GYRO, OPT_GYRO_SPEED, OPT_VIBRATION, OPT_ASSIST, OPT_RT, OPT_MENU_MUSIC, OPT_POINTER, OPT_SIGHT, OPT_PAD_AIM, OPT_PAD_INVERT, OPT_DUEL_INVERT, OPT_SCALE,
-        OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
+        OPT_ASPECT, OPT_EXPLOSIONS, OPT_CONNECTED, OPT_RESOLUTION, OPT_VSYNC, OPT_SYNC, OPT_MAXFPS, OPT_BGFPS, OPT_TRIGGERS,
         OPT_EXPERIENCE, OPT_ARCADE_ASPECT, OPT_TELEMETRY, OPT_TELEMETRY_FORMAT, OPT_GUN_OUTPUTS, OPT_KEYS, OPT_PROMPTS, OPT_GUN_BORDER,
         OPT_PAD_DEAD, OPT_PAD_RESPONSE, OPT_JOY_DEAD,   // STICK DEAD ZONE, STICK RESPONSE, FLIGHT STICK DEAD ZONE (their LIVE bar)
         // DOGFIGHT's own axes and buttons (frontend_flight.cpp), in flight_bindings.h's order: axes, then buttons

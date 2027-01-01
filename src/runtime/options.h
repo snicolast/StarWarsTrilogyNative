@@ -31,6 +31,7 @@ struct Options {
     bool pixel_2d = false;           // --pixel2d: 2D layers without xBR upscaling
     bool hud_centre = false;         // --hud-centre: keep the HUD in the 4:3 area
     bool letterbox = false;          // --letterbox: keep the black cutscene bars
+    bool sync_monitor = false;       // --sync-to-monitor: one game frame for each refresh of a ~57.5 Hz monitor (then no interp)
     bool interp = true;              // --no-interp: show game frames as they are
     float light_gain = 1.0f;         // --light-gain: light multiplier on the sun and the ambient
     float bloom = 1;                 // --bloom [N] / --no-bloom: glow around bright things

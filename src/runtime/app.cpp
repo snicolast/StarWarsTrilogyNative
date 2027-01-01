@@ -60,6 +60,8 @@
 #endif
 #include "app_2d.h"
 #include "app_prep.h"
+#include "board.h"          // (the engine's Model 3 board: its frames by the monitor's refreshes)
+#include "monitor_sync.h"   // (and the engine's rule for when they go by them)
 #include "app_internal.h"
 #include "settings_bridge.h"
 #include "env_switches.h"
@@ -99,6 +101,30 @@ struct DisplayClock {
         return at;
     }
 };
+
+// The refresh rate of the monitor the window is on, for SYNC TO MONITOR
+// (asked once a second): what Windows gives its mode, a whole number, as
+// DWM's period is the main monitor's. Elsewhere the period's own, which moves
+// by a little and is kept until it is another one
+static double window_monitor_hz(HWND hwnd, double period) {
+    static double hz = 0, asked = 0;
+#ifdef _WIN32
+    const double now = qpc_seconds();
+    if (hz > 0 && now - asked < 1) return hz;
+    asked = now;
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+        EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+        return hz = double(mode.dmDisplayFrequency);
+#endif
+    (void)hwnd, (void)asked;
+    const double by_period = 1.0 / std::clamp(period, 1.0 / 1000, 1.0);
+    if (!(std::abs(by_period - hz) < 0.01 * hz)) hz = by_period;
+    return hz;
+}
 
 // Debugging aid: SWT_PACING=1 measures how evenly the interpolated motion
 // runs. Every 5 s it prints, over the presents, the game time shown per
@@ -793,6 +819,7 @@ int main(int argc, char** argv) {
     const int queue_depth = swt_env("SWT_QUEUE") ? atoi(swt_env("SWT_QUEUE")) : 2;
     int queue_extra = 0;
     double went_out = 0, last_miss = -100;
+    nico::MonitorSync monitor_sync;   // SYNC TO MONITOR
     for (;;) {
         {   // MAX FPS (with VSYNC in whole refreshes), never over the monitor's refresh rate
             // unless UNLIMITED without VSYNC (even when the driver has turned vsync off),
@@ -836,6 +863,20 @@ int main(int argc, char** argv) {
             went_out = out;
         }
         if (!presenter.pump()) break;
+        {   // SYNC TO MONITOR: this refresh begins the game's next frame, while the monitor
+            // runs at about the game's rate and the pictures go out one a refresh
+            // (NicoEngine's monitor_sync.h). Otherwise the game keeps its own clock
+            const double monitor_hz = window_monitor_hz(presenter.hwnd(), display_clock.period);
+            const bool away = frontend.settings.background_fps && g_opt.menu && GetForegroundWindow() != presenter.hwnd();
+            const bool can = g_opt.sync_monitor && (frontend.settings.vsync || !g_opt.menu) && !g_hold && !away &&
+                             g_opt.replay.empty() && !g_opt.shot_frame;
+            const bool was = monitor_sync.on;
+            const double hz = monitor_sync.step(qpc_seconds(), can, monitor_hz, 57.524);
+            if (hz > 0 || was) model3::board_by_refresh(hz);
+            if (hz > 0) model3::board_refreshed();
+            if (can && was != monitor_sync.on)
+                printf("[video] sync to monitor: %s (%.3f Hz)\n", monitor_sync.on ? "on" : "off", monitor_sync.rate());
+        }
         double loop_from = qpc_seconds();
         if (g_hold) gun_outputs_held();   // the game stands still: no recoil left on, and a program that connects welcomed
         outputs_note();
@@ -1027,9 +1068,11 @@ int main(int argc, char** argv) {
                 RECT c{}, m = presenter.monitor_rect();
                 GetClientRect(presenter.hwnd(), &c);
                 int hz = int(std::lround(1.0 / std::max(display_clock.period, 1.0 / 1000)));
+                int sync_hz = int(std::lround(window_monitor_hz(presenter.hwnd(), display_clock.period)));
                 if (c.right != frontend.client_w || c.bottom != frontend.client_h || m.right - m.left != frontend.desktop_w ||
-                    m.bottom - m.top != frontend.desktop_h || hz != frontend.refresh_hz) {
+                    m.bottom - m.top != frontend.desktop_h || hz != frontend.refresh_hz || sync_hz != frontend.sync_hz) {
                     frontend.refresh_hz = hz;
+                    frontend.sync_hz = sync_hz;
                     frontend.client_w = c.right, frontend.client_h = c.bottom;
                     frontend.desktop_w = m.right - m.left, frontend.desktop_h = m.bottom - m.top;
                     frontend.invalidate();
@@ -1176,11 +1219,13 @@ int main(int argc, char** argv) {
         // While interpolating the frames come from the preparation thread
         // (their lateness includes its work), otherwise straight from the game
         bool interpolating = g_opt.interp && g_opt.replay.empty() && !g_opt.shot_frame;
-        if (interpolating != prep.on()) prep.set_on(interpolating);   // a frame it made earlier is not one to go back to
+        // (SYNC TO MONITOR's too: this thread then keeps up with every refresh, and takes each in its turn)
+        const bool prepared = interpolating || (g_opt.sync_monitor && g_opt.replay.empty() && !g_opt.shot_frame);
+        if (prepared != prep.on()) prep.set_on(prepared);   // a frame it made earlier is not one to go back to
         double display = display_clock.tick();
         std::shared_ptr<const R3DFrameState> latest;
         std::shared_ptr<Prepared> ready, before;
-        if (interpolating) {
+        if (prepared) {
             ready = prep.newest();
             before = prep.before();
         } else {
@@ -1233,7 +1278,7 @@ int main(int argc, char** argv) {
             if (!images.empty()) renderer.add_native_images(images);
         }
         uint64_t newest_2d = snapshots.poll();
-        bool follow = interpolating && latest && newest_2d != ~0ull && newest_2d <= latest->vblank + 4;
+        bool follow = prepared && latest && newest_2d != ~0ull && newest_2d <= latest->vblank + 4;
         double scene_from = qpc_seconds(), scene_seconds = 0;   // 2D composition and 3D scene build here (CPU)
         const uint64_t shown_before = shown;
         // (shown = ~0: composed again here, as after a change of settings in the pause menu)

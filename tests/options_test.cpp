@@ -116,6 +116,19 @@ int main() {
         CHECK(auto_view.aspect == 5);
         CHECK(parse(wide, {"--aspect", "auto"}) && close_to(wide.max_aspect, 6.0f));
     }
+    for (bool smooth : {false, true}) {   // SYNC TO MONITOR: nothing between the game's frames, and MOTION stays as it was chosen
+        FrontendSettings s;
+        CHECK(!s.sync_monitor);
+        s.smooth = smooth, s.sync_monitor = true;
+        Options o;
+        live_options_from_settings(o, s);
+        CHECK(o.sync_monitor && !o.interp);
+        settings_from_options(s, o);
+        CHECK(s.sync_monitor && s.smooth == smooth);
+        s.sync_monitor = false;
+        live_options_from_settings(o, s);
+        CHECK(!o.sync_monitor && o.interp == smooth);
+    }
     {   // a change in the menu while the game runs (live_options_from_settings)
         Options o;
         CHECK(parse(o, {"--haze", "0.6", "--aa", "dlaa"}));
