@@ -264,7 +264,9 @@ What came after this block is the renderer's: phase 5, below.
 `StarWarsTrilogy.exe` draws with its own renderer (`src/video`), and the
 module with the engine's. Since 19 December 2026 the executable replaces
 the infrastructure of its renderer with the engine's, one piece at a time.
-The game pins NicoEngine `2064332` (#238), and update 46 has all ten steps:
+The game pins NicoEngine `f151d6f`: `2064332` (#238) and nothing more than
+SYNC TO MONITOR (`frame/monitor_sync.h` and the board's refreshes, #304 and
+#305). Update 46 has all ten steps:
 
 | Step | Shared from the engine | SWT | Engine |
 | --- | --- | --- | --- |

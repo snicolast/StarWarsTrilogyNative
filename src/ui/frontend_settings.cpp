@@ -39,6 +39,7 @@ void FrontendSettings::load(const char* path, const char* section) {
         }
         else if (k == "vsync") vsync = v == "adaptive" ? 2 : on ? 1 : 0;
         else if (k == "max_fps") max_fps = v == "unlimited" ? -1 : v == "monitor" ? 0 : std::clamp(atoi(value), 0, 1000);
+        else if (k == "sync_to_monitor") sync_monitor = on;
         else if (k == "background_fps") background_fps = on;
         else if (k == "aspect") {
             for (int i = 0; i < ASPECT_COUNT; i++)
@@ -113,9 +114,9 @@ std::string FrontendSettings::text(bool section) const {
     char buf[2048];
     if (!section) out += experience ? "experience = arcade\n" : "experience = pc\n";
     std::string fps = max_fps < 0 ? "unlimited" : max_fps == 0 ? "monitor" : std::to_string(max_fps);
-    snprintf(buf, sizeof(buf), "display_mode = %s\nresolution = %dx%d\nvsync = %s\nmax_fps = %s\nbackground_fps = %d\n",
+    snprintf(buf, sizeof(buf), "display_mode = %s\nresolution = %dx%d\nvsync = %s\nmax_fps = %s\nsync_to_monitor = %d\nbackground_fps = %d\n",
              MODES[std::clamp(display_mode, 0, 2)], res_w, res_h, vsync == 2 ? "adaptive" : vsync ? "on" : "off", fps.c_str(),
-             background_fps);
+             sync_monitor, background_fps);
     out += buf;
     snprintf(buf, sizeof(buf),
              "volume = %d\nmusic = %d\naa = %s\nhaze = %d\nbloom = %s\nao = %d\nsun = %d\nshadows = %d\nhdr = %d\nsharpen = %d\n"

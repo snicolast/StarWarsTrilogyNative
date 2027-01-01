@@ -112,6 +112,9 @@ const std::vector<Entry>& table() {
         off("--no-hdr", &Options::hdr, "clipped lighting like the original"),
         off("--no-sharpen", &Options::sharpen, "no adaptive sharpening of the 3D image"),
         off("--no-interp", &Options::interp, "game frames as they are, not interpolated"),
+        custom("--sync-to-monitor", nullptr, "one frame of the game for each refresh of a monitor at about 57.5 Hz, nothing "
+               "drawn between them (with vsync)", false,
+               [](Options& o, const char*) { o.sync_monitor = true, o.interp = false; }),
         flag("--letterbox", &Options::letterbox, "keep the black bars of the cutscenes"),
         flag("--pixel2d", &Options::pixel_2d, "2D layers without xBR upscaling"),
         flag("--hud-centre", &Options::hud_centre, "the HUD stays in the 4:3 area"),
